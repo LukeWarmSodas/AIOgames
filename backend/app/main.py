@@ -24,18 +24,26 @@ async def _csrin_refresh_loop() -> None:
     result, so a run of identical counts means no new releases (not a stuck
     cache) and any scan failure is visible in the logs."""
     interval = max(60.0, csrin.CSRIN_RECENT_TTL_MS / 1000)
+    # When the feed is empty (cold start + a failed scan/login), retry on this
+    # short interval instead of waiting a full TTL, so a transient csrin login
+    # hiccup can't strand the feed at 0 posts for hours.
+    retry_interval = max(60.0, csrin._env_int("CSRIN_RECENT_RETRY_MINUTES", 3) * 60)
     # Small startup delay so the first user request isn't racing the warm-up.
     await asyncio.sleep(10)
     while True:
+        count = 0
         try:
             await refresh_csrin_posters()
+            # fetch_csrin_recent serves the last-good cache on failure, so a
+            # non-zero count means the feed is populated (fresh or stale).
             posts = await csrin.fetch_csrin_recent(force=True)
-            print(f"[scheduler] csrin recent warmed: {len(posts)} game(s)")
+            count = len(posts)
+            print(f"[scheduler] csrin recent warmed: {count} game(s)")
         except asyncio.CancelledError:
             raise
         except Exception as error:  # noqa: BLE001
             print(f"[scheduler] csrin recent refresh failed: {error}")
-        await asyncio.sleep(interval)
+        await asyncio.sleep(retry_interval if count == 0 else interval)
 
 
 @asynccontextmanager

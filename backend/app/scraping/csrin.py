@@ -31,7 +31,6 @@ CSRIN_USER_AGENT = (
     "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
 CSRIN_SESSION_TTL = 60 * 60 * 1000
-CSRIN_LOGIN_FAIL_COOLDOWN = 5 * 60 * 1000
 
 
 def _env_int(var: str, default: int) -> int:
@@ -39,6 +38,12 @@ def _env_int(var: str, default: int) -> int:
         return max(1, int(os.environ.get(var, "") or default))
     except (TypeError, ValueError):
         return default
+
+
+# How long to back off after a failed login before trying again. Kept short so
+# the background warmer's retry-when-empty loop isn't blocked here — a transient
+# login hiccup must not strand the feed at 0 posts for long.
+CSRIN_LOGIN_FAIL_COOLDOWN = _env_int("CSRIN_LOGIN_FAIL_COOLDOWN_SECONDS", 120) * 1000
 
 
 # How many threads to scan per request. Search stays modest (it runs on every
@@ -336,6 +341,17 @@ async def _perform_login(client: httpx.AsyncClient) -> bool:
             _session.login_failed_at = 0
             print("cs.rin.ru session remains authenticated")
             return True
+        # A bare 3xx on the login form with no auth cookie is usually a transient
+        # phpBB / anti-bot redirect rather than a real failure. Retry the form
+        # fetch once before giving up (and triggering the fail cooldown) — this
+        # is the intermittent "login form fetch failed: 302" from the logs.
+        if form and 300 <= form.status_code < 400:
+            form = await _csrin_fetch(client, f"{CSRIN_BASE}/ucp.php?mode=login")
+            if form and 300 <= form.status_code < 400 and _has_authenticated_session_cookie():
+                _session.logged_in_at = _now_ms()
+                _session.login_failed_at = 0
+                print("cs.rin.ru session remains authenticated (after retry)")
+                return True
         if not form or not form.is_success:
             print(f"cs.rin.ru login form fetch failed: {form.status_code if form else 'no response'}")
             return False
