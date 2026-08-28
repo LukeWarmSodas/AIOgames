@@ -23,6 +23,7 @@ export interface CsrinPost {
   image?: string | null;
   description?: string;
   downloadLinks?: Array<{ url: string; label?: string; service?: string; type?: string; text?: string }>;
+  csrinManualLinks?: Array<{ url: string; service?: string; type?: string }>;
   csrinReleaseLabel?: string;
   csrinFullTitle?: string;
   csrinOnlineFix?: boolean;

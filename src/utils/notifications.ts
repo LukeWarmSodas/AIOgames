@@ -161,6 +161,7 @@ export interface UpdateNotificationData {
   gameLink?: string;
   imageUrl?: string;
   downloadLinks?: Array<{ service: string; url: string; type?: string }>;
+  manualLinks?: Array<{ service: string; url: string; type?: string }>;
   previousVersion?: string;
   source?: string;
   trackedGameId?: string;
@@ -178,6 +179,7 @@ export function createUpdateNotificationData(params: {
   gameLink?: string;
   imageUrl?: string;
   downloadLinks?: Array<{ service: string; url: string; type?: string }>;
+  manualLinks?: Array<{ service: string; url: string; type?: string }>;
   previousVersion?: string;
   source?: string;
   trackedGameId?: string;
@@ -191,6 +193,7 @@ export function createUpdateNotificationData(params: {
     gameLink: params.gameLink,
     imageUrl: params.imageUrl,
     downloadLinks: params.downloadLinks,
+    manualLinks: params.manualLinks,
     previousVersion: params.previousVersion,
     source: params.source,
     trackedGameId: params.trackedGameId,

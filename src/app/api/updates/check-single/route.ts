@@ -29,6 +29,11 @@ interface GameSearchResult {
     url: string;
     type: string;
   }>;
+  csrinManualLinks?: Array<{
+    service: string;
+    url: string;
+    type?: string;
+  }>;
 }
 
 interface VersionInfo {
@@ -1367,6 +1372,7 @@ export async function POST(request: Request) {
                   gameLink: result.link,
                   imageUrl: result.image ?? undefined,
                   downloadLinks: result.downloadLinks,
+                  manualLinks: result.csrinManualLinks,
                   previousVersion: game.lastKnownVersion || game.title,
                   trackedGameId: String(game._id),
                 });

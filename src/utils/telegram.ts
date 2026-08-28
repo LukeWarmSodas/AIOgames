@@ -257,9 +257,10 @@ export function formatGameUpdateMessage(gameData: {
   source: string;
   changeType?: string;
   downloadLinks?: Array<{ service: string; url: string; type?: string }>;
+  manualLinks?: Array<{ service: string; url: string; type?: string }>;
   imageUrl?: string;
 }): TelegramMessage | TelegramPhotoMessage {
-  const { title, version, gameLink, source, downloadLinks, imageUrl } = gameData;
+  const { title, version, gameLink, source, downloadLinks, manualLinks, imageUrl } = gameData;
   
   // Simple clean header
   let text = '';
@@ -306,6 +307,15 @@ export function formatGameUpdateMessage(gameData: {
     downloadLinks.forEach(link => {
       const typeLabel = link.type === 'magnet' ? 'torrent' : link.type || 'hosting';
       text += `• <a href="${link.url}">${link.service}</a> (${typeLabel})\n`;
+    });
+  }
+
+  // Link containers are intentionally separate from downloads: they may need a
+  // browser-based access step and must not be mistaken for JD2-ready URLs.
+  if (manualLinks && manualLinks.length > 0) {
+    text += `\n🔐 <b>Manual Links:</b>\n`;
+    manualLinks.forEach(link => {
+      text += `• <a href="${link.url}">${link.service || 'Open container'}</a>\n`;
     });
   }
   
