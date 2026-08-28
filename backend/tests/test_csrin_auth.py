@@ -274,6 +274,27 @@ def test_content_sharing_keeps_a_single_macos_direct_link_release() -> None:
     assert posts[0]["downloadLinks"][0]["url"] == "https://gofile.io/d/macos"
 
 
+def test_content_sharing_keeps_filecrypt_as_a_manual_notification_link() -> None:
+    today = datetime.now(timezone.utc).strftime("%d.%m.%Y")
+    html = '''
+        <a name="p101"></a>Posted: Today, 00:00
+        <span class="postbody">Clean Steam Files
+        <a href="https://filecrypt.cc/Container/ABC123.html">FileCrypt</a></span>
+        <a name="p102"></a>Posted: Today, 00:01
+        <span class="postbody">Uploaded version: Build 24960004</span>
+    '''
+    thread = {
+        "threadId": "42", "forumId": "22", "title": "Northwind",
+        "rawTitle": f"Northwind [{today}]", "link": "https://example.test/thread?p=102#p102",
+    }
+    posts = csrin.parse_linked_posts(html, thread)
+    assert len(posts) == 1
+    assert posts[0]["downloadLinks"] == []
+    assert posts[0]["csrinManualLinks"] == [{
+        "type": "manual", "service": "FileCrypt (manual)", "url": "https://filecrypt.cc/Container/ABC123.html",
+    }]
+
+
 def test_allowlisted_author_posts_are_trusted_csf_candidates() -> None:
     html = '''
         <a name="p101" id="p101"></a>Forum: <a href="./viewforum.php?f=10">Main Forum</a>
@@ -308,6 +329,7 @@ def main() -> None:
     test_content_sharing_uses_the_current_subject_date_and_topic_opener()
     test_content_sharing_splits_explicit_multi_game_sections_without_link_leaks()
     test_content_sharing_keeps_a_single_macos_direct_link_release()
+    test_content_sharing_keeps_filecrypt_as_a_manual_notification_link()
     test_allowlisted_author_posts_are_trusted_csf_candidates()
     print("All CS.RIN authentication checks passed.")
 

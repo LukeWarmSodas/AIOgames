@@ -552,6 +552,14 @@ def _is_recent_post(posted_at: datetime | None) -> bool:
     return timedelta(hours=-2) <= age <= timedelta(days=1)
 
 
+def _is_manual_link_container(url: str) -> bool:
+    try:
+        host = (httpx.URL(url).host or "").lower()
+    except Exception:
+        return False
+    return host in {"filecrypt.cc", "www.filecrypt.cc", "filecrypt.co", "www.filecrypt.co"}
+
+
 def _extract_download_links_from_content(content: str) -> list[dict]:
     """Real download links only from one already-isolated post section.
 
@@ -566,6 +574,8 @@ def _extract_download_links_from_content(content: str) -> list[dict]:
     for m in re.finditer(r'<a\b[^>]*\bhref="([^"]+)"[^>]*>', content, re.I):
         url = decode_entities(m.group(1)).strip()
         if not re.match(r"^(https?://|magnet:)", url, re.I):
+            continue
+        if _is_manual_link_container(url):
             continue
         key = url.lower()
         if key in seen:
@@ -585,6 +595,25 @@ def _extract_download_links_from_content(content: str) -> list[dict]:
 def _extract_download_links(post_html: str) -> list[dict]:
     """Real download links only, scoped to the post body."""
     return _extract_download_links_from_content(_get_post_content(post_html))
+
+
+def _extract_manual_link_containers(content: str) -> list[dict]:
+    """Surface opaque link containers without treating them as downloads.
+
+    FileCrypt links sometimes accompany a valid Forum 22 release but require a
+    person to complete the provider's own access flow. They are useful context
+    in a notification, but must never join ``downloadLinks`` where an automated
+    client could send them to a downloader.
+    """
+    containers: list[dict] = []
+    seen: set[str] = set()
+    for match in re.finditer(r'<a\b[^>]*\bhref="([^"]+)"[^>]*>', content, re.I):
+        url = decode_entities(match.group(1)).strip()
+        if not _is_manual_link_container(url) or url.lower() in seen:
+            continue
+        seen.add(url.lower())
+        containers.append({"type": "manual", "service": "FileCrypt (manual)", "url": url})
+    return containers
 
 
 _STEAM_APP_LINK_RE = re.compile(
@@ -815,8 +844,9 @@ def parse_linked_posts(
         for section in sections:
             section_html = section["html"]
             links = _extract_download_links_from_content(section_html)
-            if not links:
-                continue  # only surface posts with at least one real download link
+            manual_links = _extract_manual_link_containers(section_html)
+            if not links and not manual_links:
+                continue  # no actionable direct link or manual container
             text = _strip_csrin_html(section_html)
             # The Forum 22 bot's build is valid fallback metadata for a regular
             # single-title opener, never for a multi-title container.
@@ -852,6 +882,7 @@ def parse_linked_posts(
             post.update({
                 "date": posted_at.isoformat() if posted_at else datetime.now(timezone.utc).isoformat(),
                 "downloadLinks": links,
+                "csrinManualLinks": manual_links,
                 "excerpt": text[:360],
                 "id": f"csrin-{thread['threadId']}-{block['postId']}-{appid or 'default'}",
                 "description": (
