@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 type Download = {
   id: string;
   name: string;
-  state: 'checking' | 'unavailable' | 'waiting' | 'downloading' | 'finished';
+  state: 'checking' | 'unavailable' | 'duplicate' | 'waiting' | 'downloading' | 'finished';
   status: string;
   bytesLoaded: number;
   bytesTotal: number;
@@ -14,10 +14,11 @@ type Download = {
   saveTo: string;
 };
 
-const FINISHED_SHOWN = 5;
+const FINISHED_SHOWN = 30;
 const LABEL: Record<Download['state'], string> = {
   checking: 'Checking links',
   unavailable: 'Unavailable',
+  duplicate: 'Already added',
   waiting: 'Waiting',
   downloading: 'Downloading',
   finished: 'Finished',
@@ -43,6 +44,7 @@ function duration(seconds: number): string {
 export function Jd2Downloads() {
   const [downloads, setDownloads] = useState<Download[]>([]);
   const [problem, setProblem] = useState('');
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -58,16 +60,19 @@ export function Jd2Downloads() {
           const rows: Download[] = data.downloads || [];
           setDownloads(rows);
           setProblem('');
-          if (rows.some(row => row.state !== 'finished' && row.state !== 'unavailable')) delay = 4_000;
+          if (rows.some(row => ['checking', 'waiting', 'downloading'].includes(row.state))) delay = 4_000;
         } else {
           setDownloads([]);
-          // 503 means the built-in JDownloader is switched off on purpose.
-          setProblem(response.status === 503 ? '' : 'JDownloader is not responding. It may still be starting.');
+          setProblem(response.status === 503
+            ? 'The built-in JDownloader is turned off.'
+            : 'JDownloader is not responding. It may still be starting.');
         }
       } catch {
         if (!cancelled) setProblem('Could not reach the server.');
       }
-      if (!cancelled) timer = window.setTimeout(() => void poll(), delay);
+      if (cancelled) return;
+      setLoaded(true);
+      timer = window.setTimeout(() => void poll(), delay);
     };
 
     void poll();
@@ -80,13 +85,16 @@ export function Jd2Downloads() {
   const active = downloads.filter(row => row.state !== 'finished');
   const finished = downloads.filter(row => row.state === 'finished').slice(0, FINISHED_SHOWN);
   const rows = [...active, ...finished];
-  if (!rows.length && !problem) return null;
 
   return (
-    <section aria-label="Downloads" className="mb-6 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4">
-      <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Downloads</h2>
-      {problem && <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">{problem}</p>}
-      <ul className="mt-3 space-y-3">
+    <section aria-label="Download list" className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4">
+      {problem && <p className="text-sm text-amber-700 dark:text-amber-300">{problem}</p>}
+      {!problem && !rows.length && (
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          {loaded ? 'Nothing here yet. Use "Send to JD2" on a game to start a download.' : 'Loading downloads...'}
+        </p>
+      )}
+      <ul className="space-y-4">
         {rows.map(row => {
           const percent = row.bytesTotal ? Math.min(100, Math.floor((row.bytesLoaded / row.bytesTotal) * 100)) : 0;
           const detail = row.state === 'downloading'

@@ -7,10 +7,15 @@ import { ThemeToggle } from './ThemeToggle';
 const navItems = [
   { href: '/', label: 'Home', description: 'Game discovery' },
   { href: '/tracking', label: 'Library', description: 'NAS game library' },
-  { href: '/updates', label: 'Updates', description: 'Game updates' },
+  { href: '/updates', label: 'Updates', description: 'Game updates and downloads' },
   { href: '/user/manage', label: 'Settings', description: 'Library preferences and notifications' },
   { href: '/admin', label: 'Maintenance', description: 'Application maintenance' },
 ];
+
+/** Nested pages (/updates/downloads) keep their section highlighted. */
+function isCurrent(pathname: string, href: string): boolean {
+  return pathname === href || (href !== '/' && pathname.startsWith(`${href}/`));
+}
 
 export function Navigation() {
   const pathname = usePathname();
@@ -28,7 +33,7 @@ export function Navigation() {
                     key={item.href}
                     href={item.href}
                     className={`px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 backdrop-blur-sm ${
-                      pathname === item.href
+                      isCurrent(pathname, item.href)
                         ? 'bg-gradient-to-r from-primary-500/20 to-accent-500/20 text-primary-700 dark:text-primary-300 border border-primary-300/30 shadow-lg'
                         : 'text-slate-700 dark:text-slate-300 hover:bg-white/20 dark:hover:bg-white/10 hover:text-primary-600 dark:hover:text-primary-400 hover:scale-105'
                     }`}
@@ -50,7 +55,7 @@ export function Navigation() {
                 key={item.href}
                 href={item.href}
                 className={`px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200 backdrop-blur-sm ${
-                  pathname === item.href
+                  isCurrent(pathname, item.href)
                     ? 'bg-gradient-to-r from-primary-500/20 to-accent-500/20 text-primary-700 dark:text-primary-300 border border-primary-300/30'
                     : 'text-slate-700 dark:text-slate-300 hover:bg-white/20 dark:hover:bg-white/10 hover:text-primary-600 dark:hover:text-primary-400'
                 }`}

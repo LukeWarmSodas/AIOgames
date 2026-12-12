@@ -139,7 +139,8 @@ function sanitizePackagePart(value: string): string {
 
 function buildPackageName(gameTitle: string, version?: string): string {
   const title = sanitizePackagePart(gameTitle) || 'AIOgames Download';
-  const versionPart = sanitizePackagePart(version || '');
+  // The links endpoint's placeholder for "version unknown"; not worth a name.
+  const versionPart = /^latest release$/i.test((version || '').trim()) ? '' : sanitizePackagePart(version || '');
   return versionPart && !title.toLowerCase().includes(versionPart.toLowerCase())
     ? `${title} - ${versionPart}`
     : title;

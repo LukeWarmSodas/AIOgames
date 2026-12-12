@@ -4,9 +4,10 @@ Nothing is installed in the image except a JRE. On first start the official
 JDownloader.jar is downloaded into JD2_HOME; JD2 then updates itself in place,
 so JD2_HOME must be a persistent volume.
 
-JD2 runs headless with no MyJDownloader account. It is driven through its local
-HTTP API (the "deprecated API" in its settings), which has no authentication
-and is therefore pinned to loopback.
+JD2 is driven through its local HTTP API (the "deprecated API" in its settings),
+which has no authentication and is therefore pinned to loopback. Setting
+MYJD_EMAIL and MYJD_PASSWORD additionally signs this JD2 in to MyJDownloader so
+it can be watched from there; this app never depends on that connection.
 """
 
 from __future__ import annotations
@@ -15,6 +16,8 @@ import asyncio
 import hashlib
 import json
 import os
+import re
+import shutil
 import signal
 import time
 import zipfile
@@ -25,6 +28,11 @@ import httpx
 
 JAR_URL = "https://installer.jdownloader.org/JDownloader.jar"
 API_PORT = 3128
+_MYJD_SETTINGS = "org.jdownloader.api.myjdownloader.MyJDownloaderSettings"
+
+# JD2 prints its whole environment into its logs, so it must never inherit ours:
+# that holds the database URI and every site password.
+_CHILD_ENV = ("PATH", "JAVA_HOME", "HOME", "LANG", "LC_ALL", "TZ")
 
 # JD2 exits cleanly after applying an update and expects to be started again.
 _RESTART_DELAY = 3.0
@@ -52,6 +60,9 @@ class Jd2Manager:
         self.state = "disabled" if not self.enabled else "stopped"
         self.detail = ""
         self.version: int | None = None
+        self.myjd_email = os.environ.get("MYJD_EMAIL", "").strip()
+        self.myjd_state = "signing in"
+        self._rules_restart_done = False
         self.launches = 0
         self._proc: asyncio.subprocess.Process | None = None
         self._task: asyncio.Task | None = None
@@ -86,6 +97,8 @@ class Jd2Manager:
             proc.kill()
 
     async def _supervise(self) -> None:
+        # Logs from earlier runs may hold secrets (see _CHILD_ENV); none are needed.
+        shutil.rmtree(self.home / "logs", ignore_errors=True)
         delay = _RESTART_DELAY
         while not self._stopping:
             started = time.monotonic()
@@ -117,7 +130,8 @@ class Jd2Manager:
         try:
             self._proc = await asyncio.create_subprocess_exec(
                 "java", *opts, "-Djava.awt.headless=true", "-jar", "JDownloader.jar", "-norestart",
-                cwd=self.home, stdin=asyncio.subprocess.DEVNULL, stdout=log, stderr=log,
+                cwd=self.home, env={key: os.environ[key] for key in _CHILD_ENV if key in os.environ},
+                stdin=asyncio.subprocess.DEVNULL, stdout=log, stderr=log,
             )
             watcher = asyncio.create_task(self._watch_ready())
             try:
@@ -134,10 +148,40 @@ class Jd2Manager:
                 if self.state != "running":
                     print(f"[jd2] ready, core revision {self.version}")
                 self.state, self.detail = "running", ""
-            except (Jd2Error, TypeError, ValueError):
+                self._check_myjd()
+                if self._package_folder_rule_differs() and not self._rules_restart_done:
+                    # JD2 only writes its rule file while running for the first
+                    # time, and loads it at startup, so bounce it once.
+                    self._rules_restart_done = True
+                    self.state, self.detail = "restarting", "applying folder settings"
+                    await self.restart()
+            except (Jd2Error, OSError, TypeError, ValueError):
                 if self.state == "running":
                     self.state, self.detail = "unresponsive", "the local API stopped answering"
             await asyncio.sleep(5 if self.state != "running" else 30)
+
+    def _check_myjd(self) -> None:
+        """Read the sign-in result from JD2's log; its settings never record it."""
+        if not self.myjd_email:
+            return
+        logs = sorted(
+            (self.home / "logs").rglob("*MyJDownloaderController.log.0"),
+            key=lambda path: path.stat().st_mtime,
+        )
+        if not logs:
+            return
+        with logs[-1].open("rb") as log:
+            log.seek(max(0, log.seek(0, os.SEEK_END) - 200_000))
+            text = log.read().decode("utf-8", "ignore")
+        _, found, attempt = text.rpartition("POST /my/connect")
+        if not found:
+            return
+        failure = re.search(r"client\.exceptions\.(\w+)Exception", attempt)
+        response = re.search(r"^HTTP/1\.\d (\d{3})", attempt, re.MULTILINE)
+        if response and response.group(1) == "200":
+            self.myjd_state = "connected"
+        elif failure:
+            self.myjd_state = f"failed: {failure.group(1)}"
 
     # ── installation ───────────────────────────────────────────────────────
     async def _ensure_jar(self) -> None:
@@ -175,10 +219,58 @@ class Jd2Manager:
             "deprecatedapilocalhostonly": True,
             "deprecatedapiport": API_PORT,
         })
+        # Otherwise small packages are lumped together as "Various Files", and
+        # downloads are matched back to their game by package name.
+        self._merge("org.jdownloader.gui.views.linkgrabber.addlinksdialog.LinkgrabberSettings.json", {
+            "variouspackageenabled": False,
+        })
         if self.download_root:
             self._merge("org.jdownloader.settings.GeneralSettings.json", {
                 "defaultdownloadfolder": self.download_root,
             })
+
+        password = os.environ.get("MYJD_PASSWORD", "")
+        if self.myjd_email and password:
+            self._merge(f"{_MYJD_SETTINGS}.json", {
+                "email": self.myjd_email,
+                "password": password,
+                "autoconnectenabledv2": True,
+                # Distinct from a separate JDownloader on the same account.
+                "devicename": os.environ.get("MYJD_DEVICE_NAME", "").strip() or "AIOgames",
+            })
+        self._set_package_folders(_flag("JD2_PACKAGE_FOLDERS"))
+
+    @property
+    def _rules_path(self) -> Path:
+        return self.home / "cfg" / "org.jdownloader.controlling.packagizer.PackagizerSettings.rulelist.json"
+
+    def _load_rules(self) -> tuple[list, list]:
+        """All packagizer rules, and those that make a folder per package."""
+        try:
+            rules = json.loads(self._rules_path.read_text("utf-8"))
+        except (OSError, ValueError):
+            return [], []
+        return rules, [
+            rule for rule in rules
+            if rule.get("staticRule") and rule.get("downloadDestination") == "<jd:packagename>"
+        ]
+
+    def _package_folder_rule_differs(self) -> bool:
+        wanted = _flag("JD2_PACKAGE_FOLDERS")
+        return any(rule.get("enabled") != wanted for rule in self._load_rules()[1])
+
+    def _set_package_folders(self, enabled: bool) -> None:
+        """Toggle JD2's stock "subfolder per package" rule. Call while JD2 is stopped.
+
+        Off by default: the library reads titles and versions from archive names,
+        and a folder around each one gets mixed into the title.
+        """
+        rules, folder_rules = self._load_rules()
+        if not self._package_folder_rule_differs():
+            return
+        for rule in folder_rules:
+            rule["enabled"] = enabled
+        self._rules_path.write_text(json.dumps(rules), "utf-8")
 
     def _merge(self, name: str, values: dict) -> None:
         path = self.home / "cfg" / name
@@ -214,6 +306,7 @@ class Jd2Manager:
             "version": self.version,
             "launches": self.launches,
             "downloadRoot": self.download_root,
+            "myjd": self.myjd_state if self.myjd_email else None,
         }
 
 

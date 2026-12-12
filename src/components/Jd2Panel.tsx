@@ -8,6 +8,8 @@ type Status = {
   detail: string;
   version: number | null;
   downloadRoot: string;
+  /** "connected", "signing in" or "failed: <reason>"; null without credentials. */
+  myjd: string | null;
 };
 type Account = {
   uuid: string;
@@ -112,6 +114,9 @@ export function Jd2Panel() {
         <button type="button" disabled={busy} onClick={() => run(() => post('restart'))} className="px-3 py-1 border border-slate-300 dark:border-slate-600 rounded-md disabled:opacity-50">Restart</button>
       </div>
       {status.detail && <p>{status.detail}</p>}
+      {running && status.myjd && (
+        <p>MyJDownloader: {status.myjd}{status.myjd.startsWith('failed') ? '. Check MYJD_EMAIL and MYJD_PASSWORD.' : ''}</p>
+      )}
       {error && <p role="alert" className="text-red-600 dark:text-red-400">{error}</p>}
 
       {running && captchas.length > 0 && (

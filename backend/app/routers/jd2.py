@@ -151,15 +151,29 @@ async def downloads() -> dict:
         "availableOnlineCount": True, "availableOfflineCount": True,
     }) or []
 
-    def dead(package: dict) -> bool:
-        return bool(package.get("offlineCount")) and not package.get("onlineCount")
+    # JD2 silently parks links for a file it already has, mirrors included.
+    owned: set[str] = set()
+    waiting: dict[str, set[str]] = {}
+    if pending and packages:
+        fields = {"name": True, "packageUUID": True}
+        owned = {link.get("name") for link in await _call("/downloadsV2/queryLinks", fields) or []}
+        for link in await _call("/linkgrabberv2/queryLinks", fields) or []:
+            waiting.setdefault(str(link.get("packageUUID")), set()).add(link.get("name"))
+
+    def describe(package: dict) -> tuple[str, str]:
+        names = waiting.get(str(package.get("uuid")))
+        if names and names <= owned:
+            return "duplicate", "JDownloader already has this file in its list"
+        if package.get("offlineCount") and not package.get("onlineCount"):
+            return "unavailable", "No working links found"
+        return "checking", "Getting links ready"
 
     rows = [
         {
             "id": f"pending-{package.get('uuid')}",
             "name": package.get("name") or "Unnamed",
-            "state": "unavailable" if dead(package) else "checking",
-            "status": "No working links found" if dead(package) else "Getting links ready",
+            "state": describe(package)[0],
+            "status": describe(package)[1],
             "bytesLoaded": 0,
             "bytesTotal": package.get("bytesTotal") or 0,
             "speed": 0,
