@@ -6,6 +6,13 @@ set -u
 # Only has to match between the two processes below, so a fresh one per start is fine.
 export INTERNAL_API_SECRET="${INTERNAL_API_SECRET:-$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')}"
 
+# Older stacks set this to a path inside a separate JDownloader container. Here
+# it would be an unmounted folder, and downloads would vanish with the container.
+if [ -n "${JD2_DOWNLOAD_ROOT:-}" ] && [ ! -d "$JD2_DOWNLOAD_ROOT" ]; then
+  echo "[entrypoint] JD2_DOWNLOAD_ROOT=$JD2_DOWNLOAD_ROOT does not exist here; using LIBRARY_DOWNLOAD_ROOT=${LIBRARY_DOWNLOAD_ROOT:-unset}"
+  unset JD2_DOWNLOAD_ROOT
+fi
+
 (cd /srv/backend && exec uvicorn app.main:app --host 127.0.0.1 --port 8000) &
 (cd /srv/web && PORT=3000 HOSTNAME=0.0.0.0 exec node server.js) &
 

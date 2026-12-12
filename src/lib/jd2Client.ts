@@ -33,9 +33,9 @@ const REQUEST_TIMEOUT_MS = 20_000;
 export const JD2_UNAVAILABLE_MESSAGE =
   'The built-in JDownloader is not responding. It may still be starting or updating; check its status in Settings.';
 
-function apiBase(): string {
-  return (process.env.JD2_API_URL || 'http://127.0.0.1:3128').trim().replace(/\/+$/, '');
-}
+// Fixed, not configurable: an old stack.env may still carry JD2_API_URL for a
+// separate JDownloader, and this build must never drive that one.
+const API_BASE = 'http://127.0.0.1:3128';
 
 export function isJd2StatusConfigured(): boolean {
   return ['1', 'true', 'yes', 'on'].includes((process.env.JD2_LOCAL_ENABLED || '').trim().toLowerCase());
@@ -45,7 +45,7 @@ async function callJd2<T>(path: string, ...params: unknown[]): Promise<T> {
   const query = params.map(param => encodeURIComponent(JSON.stringify(param))).join('&');
   let response: Response;
   try {
-    response = await fetch(`${apiBase()}${path}${query ? `?${query}` : ''}`, {
+    response = await fetch(`${API_BASE}${path}${query ? `?${query}` : ''}`, {
       cache: 'no-store',
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
