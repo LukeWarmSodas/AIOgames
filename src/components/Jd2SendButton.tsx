@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useNotification } from '../contexts/NotificationContext';
+import { isFollowPostSiteType } from '../lib/downloadSitePolicy';
 
 interface Jd2SendButtonProps {
   /** Numeric WordPress post id from the gameapi (`originalId`). */
@@ -31,7 +32,12 @@ export function Jd2SendButton({
   const { showSuccess, showError, showInfo } = useNotification();
 
   // Without either embedded links or a resolvable post there is nothing to send.
-  const canSend = Boolean((downloadLinks && downloadLinks.length > 0) || (postId && siteType));
+  // Forum posts carry all their links up front, so one without any (manual
+  // containers only) has nothing the server could look up either.
+  const canSend = Boolean(
+    (downloadLinks && downloadLinks.length > 0)
+    || (postId && siteType && !isFollowPostSiteType(siteType)),
+  );
 
   const handleSend = async () => {
     setIsSending(true);

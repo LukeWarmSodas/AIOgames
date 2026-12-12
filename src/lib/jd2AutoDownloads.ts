@@ -300,7 +300,12 @@ export async function dispatchAutoDownloadToJd2(params: DispatchParams): Promise
   });
   // `firstHost` is the host JD2 was given links for, so it is what failover
   // must treat as already attempted.
-  await recordAutoDownloadJob(params, result, firstHost);
+  try {
+    await recordAutoDownloadJob(params, result, firstHost);
+  } catch (error) {
+    // The links already reached JD2; losing the record only costs progress tracking.
+    logger.error(`Could not record the JD2 job for ${params.gameTitle}:`, error);
+  }
 
   if (result.ok) {
     logger.info(`Sent ${result.linkCount} auto-download link(s) to JD2 for ${params.gameTitle}`);

@@ -870,7 +870,9 @@ const autoDownloadJobSchema = new mongoose.Schema({
   downloadLinks: [{
     service: String,
     url: String,
-    type: String,
+    // Must be nested: a bare `type: String` makes Mongoose read the whole array
+    // as [String], and saving any job that has links then throws.
+    type: { type: String },
     hostKey: String
   }],
   currentHost: {
