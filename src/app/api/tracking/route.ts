@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connectDB from '../../../lib/db';
-import { TrackedGame } from '../../../lib/models';
+import { LibraryTrackingExclusion, TrackedGame } from '../../../lib/models';
 import { getCurrentUser } from '../../../lib/auth';
 import { cleanGameTitle, decodeHtmlEntities, resolveBuildFromVersion, resolveVersionFromBuild, resolveVersionFromDate, resolveComparableVersionData, calculateGamePriority, detectAndResolveGameConflicts, resolvePubTimestampFromBuild, resolveLatestPubTimestamp } from '../../../utils/steamApi';
 import logger from '../../../utils/logger';
@@ -10,6 +10,8 @@ import { updateScheduler } from '../../../lib/scheduler';
 import { analyzeGameTitle } from '../../../utils/versionDetection';
 import { searchGOGDBIndex, getLatestGOGVersion, initializeGOGDB } from '../../../utils/gogdbIndex';
 import { syncRssDownloadLinksCache } from '../../../lib/trackedGameDownloadLinks';
+import { buildLibraryMatchMap } from '../../../lib/libraryMatching';
+import { normalizeLibraryTitle } from '../../../lib/libraryTitle';
 
 /** Steam auto-verify + GOG + version detection can exceed the default serverless limit. */
 export const maxDuration = 120;
@@ -52,13 +54,23 @@ export async function GET() {
       userId: user.id,
       isActive: true,
     })
+      // Keep this in sync with the TrackedGame interface in src/app/tracking/page.tsx —
+      // a field the page reads but doesn't select comes back undefined and the
+      // feature depending on it silently no-ops (that's how the UPDATE badge and
+      // the "Updated" sort were both dead).
       .select(
-        'gameId title originalTitle cleanedTitle priority source image description gameLink lastKnownVersion steamAppId steamName steamVerified gogVerified gogProductId gogName gogVersion gogBuildId gogLastChecked buildNumberVerified currentBuildNumber buildNumberSource versionNumberVerified currentVersionNumber versionNumberSource lastVersionDate dateAdded lastChecked notificationsEnabled checkFrequency updateHistory isActive'
+        'gameId title originalTitle cleanedTitle priority source image description gameLink lastKnownVersion steamAppId steamName steamVerified gogVerified gogProductId gogName gogVersion gogBuildId gogLastChecked buildNumberVerified currentBuildNumber buildNumberSource versionNumberVerified currentVersionNumber versionNumberSource lastVersionDate dateAdded lastChecked notificationsEnabled checkFrequency updateHistory latestApprovedUpdate hasNewUpdate newUpdateSeen isActive'
       )
       .sort({ dateAdded: -1 })
       .lean();
 
-    return NextResponse.json({ games });
+    const libraryMatches = await buildLibraryMatchMap(games);
+    const gamesWithLibrary = games.map(game => ({
+      ...game,
+      libraryMatch: libraryMatches.get(String(game._id)) || null,
+    }));
+
+    return NextResponse.json({ games: gamesWithLibrary });
 
   } catch (error) {
     console.error('Get tracking error:', error);
@@ -603,6 +615,24 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json(
         { error: 'Tracked game not found' },
         { status: 404 }
+      );
+    }
+
+    const normalizedTitle = normalizeLibraryTitle(
+      result.cleanedTitle || cleanGameTitle(result.originalTitle || result.title || ''),
+    );
+    if (normalizedTitle) {
+      const libraryId = String(result.gameId || '').match(/^library:([a-f\d]{24})$/i)?.[1];
+      await LibraryTrackingExclusion.findOneAndUpdate(
+        { userId: user.id, normalizedTitle },
+        {
+          $set: {
+            sourceGameId: String(result.gameId || ''),
+            libraryGameId: libraryId || null,
+          },
+          $setOnInsert: { userId: user.id, normalizedTitle },
+        },
+        { upsert: true },
       );
     }
 

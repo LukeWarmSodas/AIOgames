@@ -4,73 +4,31 @@ import connectDB from '../../../../lib/db';
 import { TrackedGame, User } from '../../../../lib/models';
 import { getCurrentUser } from '../../../../lib/auth';
 import { detectSequel } from '../../../../utils/sequelDetection';
-import { cleanGameTitle, cleanGameTitlePreserveEdition, decodeHtmlEntities, resolveComparableVersionData, resolvePubTimestampFromBuild, resolvePubTimestampFromVersion } from '../../../../utils/steamApi';
+import { cleanGameTitle, cleanGameTitlePreserveEdition, decodeHtmlEntities, resolvePubTimestampFromBuild, resolvePubTimestampFromVersion } from '../../../../utils/steamApi';
 import logger from '../../../../utils/logger';
 import { sendUpdateNotification, createUpdateNotificationData } from '../../../../utils/notifications';
 import { searchGames, getRecentUploads } from '../../../../lib/gameapi';
 import { fetchCsrinSearchFromBackend, withVersionBearingTitle } from '../../../../lib/csrinBackend';
 import { syncRssDownloadLinksCache } from '../../../../lib/trackedGameDownloadLinks';
+import { dispatchAutoDownloadToJd2 } from '../../../../lib/jd2AutoDownloads';
+import { getCachedRecent } from '../../../../lib/recentUploadsState';
 import { isOnlineFixPost } from '../../../../lib/onlineFixFilter';
 
 import { calculateGameSimilarity } from '../../../../utils/titleMatching';
 
-interface GameSearchResult {
-  id: string;
-  originalId?: number | string;
-  siteType?: string;
-  title: string;
-  link: string;
-  date?: string;
-  image?: string | null;
-  description?: string;
-  source: string;
-  downloadLinks?: Array<{
-    service: string;
-    url: string;
-    type: string;
-  }>;
-  csrinManualLinks?: Array<{
-    service: string;
-    url: string;
-    type?: string;
-  }>;
-}
+export const maxDuration = 120;
 
-interface VersionInfo {
-  version: string;
-  build: string;
-  releaseType: string;
-  updateType: string;
-  baseTitle: string;
-  fullVersionString: string;
-  confidence: number;
-  needsUserConfirmation: boolean;
-  isDateVersion?: boolean;
-}
-
-async function enrichVersionInfoWithSteamDb(appId: number | undefined, versionInfo: VersionInfo): Promise<VersionInfo> {
-  if (!appId || (!versionInfo.version && !versionInfo.build)) {
-    return versionInfo;
-  }
-
-  const resolved = await resolveComparableVersionData(appId, {
-    version: versionInfo.version,
-    build: versionInfo.build,
-    isDateVersion: versionInfo.isDateVersion,
-  });
-
-  if (!resolved.version && !resolved.build) {
-    return versionInfo;
-  }
-
-  return {
-    ...versionInfo,
-    version: resolved.version || versionInfo.version,
-    build: resolved.build || versionInfo.build,
-    isDateVersion: resolved.resolvedFromDate ? false : versionInfo.isDateVersion,
-    fullVersionString: `${resolved.version || versionInfo.version}${resolved.build || versionInfo.build ? ` Build ${resolved.build || versionInfo.build}` : ''}${versionInfo.releaseType ? ` ${versionInfo.releaseType}` : ''}`,
-  };
-}
+import {
+  compareVersions,
+  detectVersionScheme,
+  enrichVersionInfoWithSteamDb,
+  extractVersionInfo,
+  fetchDownloadLinks,
+  isSameReleaseVersion,
+  parsePubTimestamp,
+  type GameSearchResult,
+  type VersionInfo,
+} from '../../../../lib/updateVersioning';
 
 interface TrackedGameDocument {
   _id: string;
@@ -145,7 +103,12 @@ async function canAutoApprove(game: TrackedGameDocument, newVersionInfo: Version
     baseTitle: '',
     fullVersionString: '',
     confidence: 0,
-    needsUserConfirmation: false
+    needsUserConfirmation: false,
+    // The shared VersionInfo requires these; this route's old local copy had
+    // them optional, so an empty baseline silently lacked them and every
+    // comparison against it took the "no date/regular version" path.
+    isDateVersion: false,
+    hasRegularVersion: false
   };
   
   logger.debug('Checking auto-approval conditions');
@@ -339,413 +302,6 @@ async function canAutoApprove(game: TrackedGameDocument, newVersionInfo: Version
   };
 }
 
-function extractVersionInfo(title: string): VersionInfo {
-  // Keep original title for version and build extraction
-  const originalTitle = title;
-  const cleanTitle = cleanGameTitle(title);
-  
-  logger.debug(`Extracting version info from original: "${originalTitle}"`);
-  logger.debug(`Extracting version info from cleaned: "${cleanTitle}"`);
-  
-  // Extract version patterns (from ORIGINAL title first, then cleaned)
-  const versionPatterns = [
-    // v1.2.3.45678 - Full version with build (most specific first)
-    /v(\d+\.\d+\.\d+\.\d+)/i,
-    // Date-based versions like v20250922, v2025.09.22
-    /v(\d{4}[-.]?\d{2}[-.]?\d{2})/i,
-    // Date-based versions - DD.MM.YY format like v30.09.25 (check for day <= 31, month <= 12)
-    /v(\d{2}\.\d{2}\.\d{2})\b/i,
-    // Date-based versions - 8 digits like v20250922
-    /v(\d{8})/i,
-    // v1.2.3a, v0.4.1f12, v1.2.3.a — letter suffix optionally followed by digits (post-release patches)
-    /v(\d+(?:\.\d+)+(?:\.[a-z]\d*|[a-z]\d*)?(?:[-_]?(?:alpha|beta|rc|pre|preview|dev|final|release|hotfix|patch)(?:\d+)?)?)/i,
-    // Version 1.2.3a, Version 0.4.1f12, Version 1.2.3-beta, etc.
-    /version\s*(\d+(?:\.\d+)+(?:\.[a-z]\d*|[a-z]\d*)?(?:[-_]?(?:alpha|beta|rc|pre|preview|dev|final|release|hotfix|patch)(?:\d+)?)?)/i,
-    // Standalone version numbers with suffixes (at least two parts like 1.2a, 0.4.1f12, 1.2.3c)
-    /(\d+\.\d+(?:\.\d+)*(?:\.[a-z]\d*|[a-z]\d*)?(?:[-_]?(?:alpha|beta|rc|pre|preview|dev|final|release|hotfix|patch)(?:\d+)?)?)/,
-  ];
-  
-  // Extract build patterns (from original title)
-  const buildPatterns = [
-    /build\s*#?(\d+)/i,
-    /b(\d{4,})/i,
-    /#(\d{4,})/i
-  ];
-  
-  // Extract release type
-  const releaseTypes = ['REPACK', 'PROPER', 'REAL PROPER', 'UNCUT', 'EXTENDED', 'DIRECTORS CUT', 'COMPLETE', 'GOTY', 'DEFINITIVE', 'ENHANCED'];
-  const updateTypes = ['UPDATE', 'HOTFIX', 'PATCH', 'DLC', 'EXPANSION'];
-  
-  let version = '';
-  let build = '';
-  let releaseType = '';
-  let updateType = '';
-  let confidence = 1.0;
-  
-  logger.debug(`Extracting version info from: "${originalTitle}"`);
-
-  // Extract version number from ORIGINAL TITLE first
-  for (const pattern of versionPatterns) {
-    const match = originalTitle.match(pattern);
-    if (match) {
-      logger.debug(`✅ Found version match in original with pattern ${pattern}: ${match[1]}`);
-      version = match[1];
-      confidence *= 0.9;
-      break;
-    }
-  }
-  
-  // If no version found in original, try cleaned title
-  if (!version) {
-    for (const pattern of versionPatterns) {
-      const match = cleanTitle.match(pattern);
-      if (match) {
-        logger.debug(`✅ Found version match in cleaned with pattern ${pattern}: ${match[1]}`);
-        version = match[1];
-        confidence *= 0.8; // Lower confidence for cleaned title
-        break;
-      }
-    }
-  }
-  
-  // Extract build number from original title
-  for (const pattern of buildPatterns) {
-    const match = originalTitle.match(pattern);
-    if (match) {
-      build = match[1];
-      logger.debug(`✅ Found build match with pattern ${pattern}: ${build}`);
-      confidence *= 0.85;
-      break;
-    }
-  }
-  
-  // Check for release type keywords
-  for (const type of releaseTypes) {
-    if (cleanTitle.includes(type)) {
-      releaseType = type;
-      confidence *= 0.95;
-      break;
-    }
-  }
-  
-  // Check for update type keywords
-  for (const type of updateTypes) {
-    if (cleanTitle.includes(type)) {
-      updateType = type;
-      confidence *= 0.9;
-      break;
-    }
-  }
-  
-  // Detect if this is a date-based version (DD.MM.YY format)
-  let isDateVersion = false;
-  if (version) {
-    const dateMatch = version.match(/^(\d{2})\.(\d{2})\.(\d{2})$/);
-    if (dateMatch) {
-      const day = parseInt(dateMatch[1], 10);
-      const month = parseInt(dateMatch[2], 10);
-      // Valid date check: day 1-31, month 1-12
-      if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
-        isDateVersion = true;
-        logger.debug(`✅ Detected date-based version: ${version} (DD.MM.YY format)`);
-      }
-    }
-  }
-  
-  return {
-    version,
-    build,
-    releaseType,
-    updateType,
-    baseTitle: cleanTitle,
-    fullVersionString: `${version}${build ? ` Build ${build}` : ''}${releaseType ? ` ${releaseType}` : ''}`,
-    confidence,
-    needsUserConfirmation: confidence < 0.7,
-    isDateVersion
-  };
-}
-
-/**
- * Detect suspicious version patterns that might indicate invalid versioning
- * Examples: v6.6.0.0 when expecting v6.06, or excessive version jumps
- */
-function detectSuspiciousVersion(oldVersion: string, newVersion: string): { isSuspicious: boolean; reason?: string } {
-  // Check for excessive parts (e.g., v6.6.0.0 has 4 parts when v6.06 has 2)
-  const oldParts = oldVersion.split('.').filter(p => p.length > 0);
-  const newParts = newVersion.split('.').filter(p => p.length > 0);
-  
-  // Suspicious if new version has significantly more parts than old version
-  if (newParts.length > oldParts.length + 1) {
-    return {
-      isSuspicious: true,
-      reason: `Version structure changed significantly (${oldParts.length} parts → ${newParts.length} parts)`
-    };
-  }
-  
-  // Check for invalid patterns like v6.6.0.0 vs v6.06
-  // If old version uses zero-padding (like 06) but new version doesn't (like 6)
-  const hasZeroPadding = (str: string) => str.split('.').some(p => p.startsWith('0') && p.length > 1);
-  const oldHasPadding = hasZeroPadding(oldVersion);
-  const newHasPadding = hasZeroPadding(newVersion);
-  
-  if (oldHasPadding !== newHasPadding) {
-    return {
-      isSuspicious: true,
-      reason: `Version format inconsistency (padding changed: ${oldVersion} → ${newVersion})`
-    };
-  }
-  
-  // Check for excessive version jumps (e.g., v1.2 to v1.5 might be suspicious depending on game)
-  const oldFirstTwo = oldParts.slice(0, 2).map(Number);
-  const newFirstTwo = newParts.slice(0, 2).map(Number);
-  
-  // Major version jump (e.g., v1.x to v3.x or higher)
-  if (!isNaN(oldFirstTwo[0]) && !isNaN(newFirstTwo[0])) {
-    const majorJump = newFirstTwo[0] - oldFirstTwo[0];
-    if (majorJump > 2) {
-      return {
-        isSuspicious: true,
-        reason: `Large major version jump (${oldFirstTwo[0]} → ${newFirstTwo[0]})`
-      };
-    }
-  }
-  
-  // Minor version jump within same major version (e.g., v6.06 to v6.60)
-  if (!isNaN(oldFirstTwo[0]) && !isNaN(newFirstTwo[0]) && 
-      !isNaN(oldFirstTwo[1]) && !isNaN(newFirstTwo[1]) &&
-      oldFirstTwo[0] === newFirstTwo[0]) {
-    const minorJump = newFirstTwo[1] - oldFirstTwo[1];
-    // Suspicious if minor version jumps by more than 20 (e.g., 6.06 to 6.60 is suspicious)
-    if (minorJump > 20) {
-      return {
-        isSuspicious: true,
-        reason: `Large minor version jump (${oldVersion} → ${newVersion})`
-      };
-    }
-  }
-  
-  return { isSuspicious: false };
-}
-
-function compareVersions(oldVersion: VersionInfo, newVersion: VersionInfo): { isNewer: boolean; changeType: string; significance: number; suspiciousVersion?: { isSuspicious: boolean; reason?: string } } {
-  let isNewer = false;
-  let changeType = 'unknown';
-  let significance = 0;
-  
-  logger.debug(`🔍 Comparing versions: "${oldVersion.version}" vs "${newVersion.version}"`);
-  
-  // Compare versions if both have them
-  if (oldVersion.version && newVersion.version) {
-    const oldParts = parseComparableVersionParts(oldVersion.version);
-    const newParts = parseComparableVersionParts(newVersion.version);
-    
-    logger.debug(`🔍 Version parts: [${oldParts.map(p => `${p.number}${p.suffix ? p.suffix : ''}`).join(',')}] vs [${newParts.map(p => `${p.number}${p.suffix ? p.suffix : ''}`).join(',')}]`);
-    
-    const maxLength = Math.max(oldParts.length, newParts.length);
-    
-    for (let i = 0; i < maxLength; i++) {
-      const oldPart = oldParts[i] || { number: 0, suffix: '' };
-      const newPart = newParts[i] || { number: 0, suffix: '' };
-      
-      logger.debug(`🔍 Comparing part ${i}: ${oldPart.number}${oldPart.suffix} vs ${newPart.number}${newPart.suffix}`);
-      
-      if (newPart.number > oldPart.number) {
-        isNewer = true;
-        if (i === 0) {
-          changeType = 'major';
-          significance = 10;
-        } else if (i === 1) {
-          changeType = 'minor';
-          significance = 5;
-        } else if (i === 2) {
-          changeType = 'patch';
-          significance = 3;
-        } else {
-          // For build numbers or additional parts
-          changeType = 'build';
-          significance = 2;
-        }
-        logger.debug(`✅ Version is newer: ${changeType} (significance: ${significance})`);
-        break;
-      }
-
-      if (newPart.number === oldPart.number) {
-        const suffixCmp = compareVersionSuffix(newPart.suffix, oldPart.suffix);
-        if (suffixCmp > 0) {
-          isNewer = true;
-          changeType = i >= 2 ? 'patch' : (i === 1 ? 'minor' : 'major');
-          significance = i === 0 ? 10 : i === 1 ? 5 : 3;
-          logger.debug(`✅ Version suffix indicates newer release: ${changeType} (significance: ${significance})`);
-          break;
-        }
-
-        if (suffixCmp < 0) {
-          logger.debug(`❌ Version suffix indicates older release`);
-          changeType = 'version_older';
-          break;
-        }
-      } else if (newPart.number < oldPart.number) {
-        logger.debug(`❌ Version is older`);
-        changeType = 'version_older';
-        break; // Older version
-      }
-    }
-  }
-  
-  // Compare builds if both have them
-  if (oldVersion.build && newVersion.build) {
-    const oldBuild = parseInt(oldVersion.build);
-    const newBuild = parseInt(newVersion.build);
-    
-    if (!isNaN(oldBuild) && !isNaN(newBuild)) {
-      if (newBuild > oldBuild) {
-        // If we haven't found a version difference or the build difference is more significant
-        if (!isNewer || (newBuild - oldBuild) > 100) {
-          isNewer = true;
-          changeType = 'build';
-          // Calculate significance based on the difference
-          significance = Math.min(10, Math.max(2, Math.floor(Math.log10(newBuild - oldBuild))));
-        }
-      } else if (newBuild < oldBuild && !isNewer) {
-        // New build is definitively older — mark it so the keyword boost won't treat it as unknown
-        changeType = 'build_older';
-      }
-    }
-  }
-
-  // Consider release types if no clear version/build difference
-  if (!isNewer && oldVersion.releaseType !== newVersion.releaseType) {
-    const releaseTypeOrder = {
-      'BETA': 1,
-      'RC': 2,
-      'RELEASE': 3,
-      'REPACK': 3,
-      'PROPER': 4,
-      'COMPLETE': 5,
-      'GOTY': 6,
-      'DEFINITIVE': 7
-    };
-    
-    const oldType = releaseTypeOrder[oldVersion.releaseType as keyof typeof releaseTypeOrder] || 0;
-    const newType = releaseTypeOrder[newVersion.releaseType as keyof typeof releaseTypeOrder] || 0;
-    
-    if (newType > oldType) {
-      isNewer = true;
-      changeType = 'release_type';
-      significance = 3;
-    }
-  }
-
-  // Check for suspicious version patterns
-  let suspiciousVersion = undefined;
-  if (isNewer && oldVersion.version && newVersion.version) {
-    suspiciousVersion = detectSuspiciousVersion(oldVersion.version, newVersion.version);
-    if (suspiciousVersion.isSuspicious) {
-      logger.warn(`⚠️ Suspicious version pattern detected: ${suspiciousVersion.reason}`);
-    }
-  }
-
-  return { isNewer, changeType, significance, suspiciousVersion };
-}
-
-type VersionScheme = 'semver' | 'build' | 'date' | 'unknown';
-
-function parseComparableVersionParts(version: string): Array<{ number: number; suffix: string }> {
-  return String(version || '')
-    .trim()
-    .replace(/^v\s*/i, '')
-    .split('.')
-    .filter(Boolean)
-    .map((part) => {
-      const normalized = part.toLowerCase().trim();
-      const match = normalized.match(/^(\d+)(?:[-_]?([a-z][a-z0-9-]*))?$/i);
-
-      if (match) {
-        return {
-          number: parseInt(match[1], 10),
-          suffix: (match[2] || '').toLowerCase(),
-        };
-      }
-
-      const numericPrefix = normalized.match(/^(\d+)/);
-      if (numericPrefix) {
-        return {
-          number: parseInt(numericPrefix[1], 10),
-          suffix: normalized.slice(numericPrefix[1].length).replace(/^[-_]+/, ''),
-        };
-      }
-
-      return { number: 0, suffix: normalized };
-    });
-}
-
-function suffixWeight(suffix: string): number {
-  const normalized = (suffix || '').toLowerCase();
-  if (!normalized) return 100;
-  if (normalized.startsWith('final') || normalized.startsWith('release')) return 95;
-  if (normalized.startsWith('rc')) return 85;
-  if (normalized.startsWith('beta')) return 75;
-  if (normalized.startsWith('alpha') || normalized.startsWith('pre') || normalized.startsWith('preview')) return 65;
-  // Letter-only ('f') or letter+digits ('f12') mean sequential post-release patches.
-  // v0.4.3 < v0.4.3a < v0.4.3f < v0.4.3f1 < v0.4.3f12 < v0.4.3g
-  // Weight above the base release (100) so any suffix is seen as newer than no suffix.
-  const letterDigitMatch = normalized.match(/^([a-z])(\d*)$/);
-  if (letterDigitMatch) {
-    const letterOffset = letterDigitMatch[1].charCodeAt(0) - 97; // 0 for 'a', 5 for 'f', etc.
-    const num = parseInt(letterDigitMatch[2] || '0', 10);
-    return 101 + letterOffset * 1000 + num;
-  }
-  return 70;
-}
-
-function compareVersionSuffix(aSuffix: string, bSuffix: string): number {
-  const aWeight = suffixWeight(aSuffix);
-  const bWeight = suffixWeight(bSuffix);
-
-  if (aWeight > bWeight) return 1;
-  if (aWeight < bWeight) return -1;
-
-  if (aSuffix > bSuffix) return 1;
-  if (aSuffix < bSuffix) return -1;
-  return 0;
-}
-
-function detectVersionScheme(info: VersionInfo): VersionScheme {
-  const normalizedVersion = String(info.version || '').trim().replace(/^v\s*/i, '');
-
-  if (info.isDateVersion || /^\d{8}$/.test(normalizedVersion) || /^\d{4}[-.]\d{2}[-.]\d{2}$/.test(normalizedVersion)) {
-    return 'date';
-  }
-
-  if (/^\d+\.\d+(?:\.\d+){0,2}(?:[-_.]?(?:[a-z][a-z0-9-]*))?$/i.test(normalizedVersion)) {
-    return 'semver';
-  }
-
-  if (info.build && /^\d+$/.test(String(info.build).trim())) {
-    return 'build';
-  }
-
-  return 'unknown';
-}
-
-function parsePubTimestamp(value?: string | Date | number | null): number {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value;
-  }
-
-  if (value instanceof Date) {
-    const ts = value.getTime();
-    return Number.isFinite(ts) ? ts : 0;
-  }
-
-  if (typeof value === 'string' && value.trim().length > 0) {
-    const ts = new Date(value).getTime();
-    return Number.isFinite(ts) ? ts : 0;
-  }
-
-  return 0;
-}
-
 // POST: Check for updates for a specific game using the search API
 export async function POST(request: Request) {
   try {
@@ -813,27 +369,51 @@ export async function POST(request: Request) {
     ]);
     const searchVariants = Array.from(allVariantSet);
 
-    logger.debug(`🔍 Searching for variants: ${searchVariants.map(v => `"${v}"`).join(', ')} (steam="${game.steamName || 'none'}", title="${game.title}")`);
+    logger.info(`Searching for single-game update variants: ${searchVariants.map(v => `"${v}"`).join(', ')}`);
 
     // Use the integrated gameapi module for search
     const mergedResults: GameSearchResult[] = [];
 
-    // Fetch title-based search results AND the recent-uploads feed in parallel.
+    // The discovery page already maintains a recent-post cache. Prefer matching
+    // entries from it so clicking check on a visibly available update does not
+    // wait for every source site to be scraped again.
+    const cachedRecent = getCachedRecent();
+    if (cachedRecent) {
+      for (const cachedPost of cachedRecent.results) {
+        const rawTitle = String(cachedPost.originalTitle || cachedPost.title || '');
+        const postClean = cleanGameTitle(decodeHtmlEntities(rawTitle));
+        const similarity = Math.max(
+          calculateGameSimilarity(cleanTitle, postClean),
+          cleanSteamTitle ? calculateGameSimilarity(cleanSteamTitle, postClean) : 0
+        );
+        if (similarity >= 0.70) {
+          mergedResults.push({ ...cachedPost, title: rawTitle } as unknown as GameSearchResult);
+        }
+      }
+    }
+
+    // If discovery has no matching cached posts, fetch title-based search
+    // results AND the recent-uploads feed in parallel.
     // The search endpoint has an in-memory cache: if a post was published after
     // the cache was last populated, it won't appear in search results. The recent-uploads
     // feed catches new posts that haven't yet made it into the search cache.
-    const [searchResponses, recentResponse] = await Promise.allSettled([
-      Promise.all(
-        searchVariants.map(variant =>
-          searchGames(variant)
+    const [searchResponses, recentResponse] = mergedResults.length > 0
+      ? [
+          { status: 'fulfilled', value: [] } as PromiseFulfilledResult<Array<GameSearchResult[] | null>>,
+          { status: 'fulfilled', value: null } as PromiseFulfilledResult<GameSearchResult[] | null>,
+        ]
+      : await Promise.allSettled([
+          Promise.all(
+            searchVariants.map(variant =>
+              searchGames(variant)
+                .then(d => (d.success && Array.isArray(d.results)) ? d.results as GameSearchResult[] : null)
+                .catch(e => { logger.warn(`Search error for "${variant}":`, e); return null; })
+            )
+          ),
+          getRecentUploads()
             .then(d => (d.success && Array.isArray(d.results)) ? d.results as GameSearchResult[] : null)
-            .catch(e => { logger.warn(`Search error for "${variant}":`, e); return null; })
-        )
-      ),
-      getRecentUploads()
-        .then(d => (d.success && Array.isArray(d.results)) ? d.results as GameSearchResult[] : null)
-        .catch(e => { logger.warn('Recent-uploads fetch error:', e); return null; })
-    ]);
+            .catch(e => { logger.warn('Recent-uploads fetch error:', e); return null; })
+        ]);
 
     if (searchResponses.status === 'fulfilled') {
       for (const batch of searchResponses.value) {
@@ -909,7 +489,7 @@ export async function POST(request: Request) {
       }
     }
     
-    logger.debug(`📊 Search returned ${games.length} results`);
+    logger.info(`Single-game search returned ${games.length} results for ${game.title}`);
 
     // Remove duplicate posts by link (same post can appear multiple times)
     try {
@@ -1142,11 +722,26 @@ export async function POST(request: Request) {
 
         logger.debug(`📊 Comparison: isNewer=${comparison.isNewer}, current="${currentVersionInfo.version || currentVersionInfo.build}", new="${newVersionInfo.version || newVersionInfo.build}"`);
         
+        const trackedReleaseInfo = {
+          ...currentVersionInfo,
+          version: game.currentVersionNumber || currentVersionInfo.version,
+          build: game.currentBuildNumber || currentVersionInfo.build,
+        };
+        const isVersionSame = isSameReleaseVersion(trackedReleaseInfo, newVersionInfo);
+        if (isVersionSame) {
+          comparison = {
+            ...comparison,
+            isNewer: false,
+            changeType: 'same_release',
+            significance: 0,
+          };
+        }
+
         // Version/regex detection
         let isUpdateCandidate = false;
         
         // Primary detection: version comparison
-        isUpdateCandidate = comparison.isNewer || newVersionInfo.needsUserConfirmation;
+        isUpdateCandidate = !isVersionSame && (comparison.isNewer || newVersionInfo.needsUserConfirmation);
         
         // Boost for strong update indicators
         const titleLower = decodedTitle.toLowerCase();
@@ -1181,7 +776,7 @@ export async function POST(request: Request) {
         // Also allow scheme_mismatch_unverified: this fires when schemes differ (e.g. tracked as
         // build-number, new post uses semver) and pub_timestamp couldn't resolve it. In that case
         // strong update signals (version pattern + update keyword) are the only reliable guide.
-        if (updateIndicators >= 2 && similarity >= 0.85 &&
+        if (!isVersionSame && updateIndicators >= 2 && similarity >= 0.85 &&
             (comparison.isNewer || comparison.changeType === 'unknown' || comparison.changeType === 'scheme_mismatch_unverified')) {
           isUpdateCandidate = true;
         }
@@ -1252,6 +847,7 @@ export async function POST(request: Request) {
               confidence: newVersionInfo.confidence || similarity,
               reason: autoApproveResult.reason || 'Version number detected',
             };
+            let fullDownloadLinks = result.downloadLinks || [];
 
             if (autoApproveResult.canApprove) {
               const hasEmbeddedLinks =
@@ -1353,7 +949,38 @@ export async function POST(request: Request) {
                 continue;
               }
 
-              if (!hasEmbeddedLinks) {
+              let rssFilledFromAutoDownloadFetch = false;
+
+              if (fullDownloadLinks.length === 0) {
+                fullDownloadLinks = await fetchDownloadLinks(result);
+                if (fullDownloadLinks.length > 0) {
+                  rssFilledFromAutoDownloadFetch = true;
+                  await TrackedGame.updateOne(
+                    { _id: game._id },
+                    {
+                      $set: {
+                        rssCachedDownloadLinks: fullDownloadLinks,
+                        rssDownloadLinksFetchedAt: new Date()
+                      }
+                    }
+                  );
+                }
+              }
+
+              try {
+                await dispatchAutoDownloadToJd2({
+                  userId: game.userId.toString(),
+                  trackedGameId: String(game._id),
+                  gameTitle: game.title,
+                  version: decodedTitle,
+                  gameLink: result.link,
+                  downloadLinks: fullDownloadLinks,
+                });
+              } catch (autoDownloadError) {
+                logger.error(`Auto-download dispatch failed for ${game.title}:`, autoDownloadError);
+              }
+
+              if (!hasEmbeddedLinks && !rssFilledFromAutoDownloadFetch) {
                 void syncRssDownloadLinksCache(String(game._id)).catch(() => {});
               }
               
@@ -1371,7 +998,7 @@ export async function POST(request: Request) {
                   updateType: 'update', // Always 'update' for version updates
                   gameLink: result.link,
                   imageUrl: result.image ?? undefined,
-                  downloadLinks: result.downloadLinks,
+                  downloadLinks: fullDownloadLinks,
                   manualLinks: result.csrinManualLinks,
                   previousVersion: game.lastKnownVersion || game.title,
                   trackedGameId: String(game._id),
@@ -1479,7 +1106,11 @@ export async function POST(request: Request) {
   } catch (error) {
     logger.error('Single game check error:', error);
     return NextResponse.json(
-      { error: 'Failed to check game for updates' },
+      {
+        error: error instanceof Error
+          ? `Failed to check game for updates: ${error.message}`
+          : 'Failed to check game for updates'
+      },
       { status: 500 }
     );
   }

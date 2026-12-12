@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { TrackedGamePosterCard } from '../../components/TrackedGamePosterCard';
 
-import { SequelNotifications } from '../../components/SequelNotifications';
 import { AddCustomGame } from '../../components/AddCustomGame';
 import { useConfirm } from '../../contexts/ConfirmContext';
 import { cleanGameTitle } from '../../utils/steamApi';
@@ -22,6 +21,7 @@ interface TrackedGame {
   gameId: string;
   title: string;
   originalTitle: string;
+  cleanedTitle?: string;
   source: string;
   image?: string;
   description: string;
@@ -80,8 +80,59 @@ interface TrackedGame {
       type: string;
     }>;
   };
+  libraryMatch?: {
+    title: string;
+    fileName: string;
+    relativePath: string;
+    fileSizeBytes?: number | null;
+  } | null;
   isActive: boolean;
 }
+
+interface DownloadStatus {
+  status: string;
+  message?: string;
+  currentHost?: string;
+  progressBytes: number;
+  totalBytes: number;
+  speedBytesPerSecond: number;
+  retryCount: number;
+}
+
+function getTrackedTitleKeys(game: TrackedGame): Set<string> {
+  return new Set(
+    [game.cleanedTitle, game.steamName, game.gogName, game.title, game.originalTitle]
+      .map(title => cleanGameTitle(String(title || '')).trim().toLowerCase())
+      .filter(Boolean),
+  );
+}
+
+function isDuplicateTrackedGame(game: TrackedGame, existing: TrackedGame): boolean {
+  if (String(game.gameId) === String(existing.gameId)) return true;
+
+  const gameSteamId = String(game.steamAppId || '').trim();
+  const existingSteamId = String(existing.steamAppId || '').trim();
+  if (gameSteamId && existingSteamId) {
+    return gameSteamId === existingSteamId;
+  }
+
+  const existingTitles = getTrackedTitleKeys(existing);
+  return [...getTrackedTitleKeys(game)].some(title => existingTitles.has(title));
+}
+
+function dedupeTrackedGames(games: TrackedGame[]): TrackedGame[] {
+  return games.filter((game, index, allGames) =>
+    allGames.findIndex(existing => isDuplicateTrackedGame(game, existing)) === index
+  );
+}
+
+/** Shared by the collapsed summary chip and the expanded button row. */
+const SORT_OPTIONS = [
+  { key: 'title', label: 'Title', icon: '📝' },
+  { key: 'dateAdded', label: 'Added', icon: '📅' },
+  { key: 'lastChecked', label: 'Checked', icon: '🔍' },
+  { key: 'lastUpdated', label: 'Updated', icon: '⚡' },
+] as const;
 
 export default function TrackingDashboard() {
   const { status } = useSession();
@@ -93,6 +144,8 @@ export default function TrackingDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [checkingSingleGame, setCheckingSingleGame] = useState<string | null>(null);
+  const [scanningLibrary, setScanningLibrary] = useState(false);
+  const [downloadStatuses, setDownloadStatuses] = useState<Record<string, DownloadStatus>>({});
 
   // Steam latest version/build info fetched from SteamDB RSS
   interface SteamLatestInfo {
@@ -113,6 +166,8 @@ export default function TrackingDashboard() {
   // Sort functionality
   const [sortBy, setSortBy] = useState<'title' | 'dateAdded' | 'lastChecked' | 'lastUpdated'>('dateAdded');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  /** Sort buttons stay collapsed behind a summary chip; sorting is set rarely. */
+  const [showSortOptions, setShowSortOptions] = useState(false);
   
   // Advanced view for showing original titles
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -130,20 +185,6 @@ export default function TrackingDashboard() {
 
   const customGridStyle = buildCustomGridStyle(layoutMode, customCols, customRows);
   
-  // Title migration state
-  const [migrationStatus, setMigrationStatus] = useState<{
-    checking: boolean;
-    migrating: boolean;
-    needsMigration: number;
-    total: number;
-    lastCheck: number | null;
-  }>({
-    checking: false,
-    migrating: false,
-    needsMigration: 0,
-    total: 0,
-    lastCheck: null
-  });
 
   // Sort games function
   // Helper function to get display title for a game
@@ -337,16 +378,18 @@ export default function TrackingDashboard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ gameId })
       });
+      const result = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(result.error || `Update check failed (${response.status})`);
+      }
       
       let totalUpdatesFound = 0;
       let totalSequelsFound = 0;
       let steamdbUpdateFound = false;
       
-      if (response.ok) {
-        const result = await response.json();
-        totalUpdatesFound = result.updatesFound || 0;
-        totalSequelsFound = result.sequelsFound || 0;
-      }
+      totalUpdatesFound = result.updatesFound || 0;
+      totalSequelsFound = result.sequelsFound || 0;
       
       // Check SteamDB for Steam-verified or GOG-verified games with a Steam App ID
       if (game?.steamAppId && (game?.steamVerified || game?.gogVerified)) {
@@ -435,13 +478,42 @@ export default function TrackingDashboard() {
       loadTrackedGames();
     } catch (error) {
       console.error('Failed to check single game updates:', error);
-      showError('Update Check Failed', `Failed to check updates for "${gameTitle}". Please try again.`);
+      const reason = error instanceof Error ? error.message : 'Unknown error';
+      showError('Update Check Failed', `Failed to check updates for "${gameTitle}": ${reason}`);
     } finally {
       setCheckingSingleGame(null);
     }
   };
 
   const [checkingUpdates, setCheckingUpdates] = useState(false);
+
+  const handleLibraryScan = async () => {
+    try {
+      setScanningLibrary(true);
+      const response = await fetch('/api/library/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || 'Library scan failed');
+      }
+
+      showSuccess(
+        'Library Scan Complete',
+        `Found ${data.filesSeen || 0} releases. Added ${data.trackedCreated || 0} to tracking ` +
+        `(${data.trackedVerified || 0} matched on Steam, ${data.trackedExisting || 0} already tracked, ` +
+        `${data.trackedExcluded || 0} excluded).` +
+        (data.staleFilesDeleted ? ` Removed ${data.staleFilesDeleted} stale archive(s).` : ''),
+      );
+      await loadTrackedGames();
+    } catch (scanError) {
+      const message = scanError instanceof Error ? scanError.message : 'Library scan failed';
+      showError('Library Scan Failed', message);
+    } finally {
+      setScanningLibrary(false);
+    }
+  };
 
   // Filter and sort games based on search query and sort settings
   useEffect(() => {
@@ -549,7 +621,7 @@ export default function TrackingDashboard() {
       if (!response.ok) throw new Error('Failed to load tracked games');
       const data = await response.json();
       
-      const games: TrackedGame[] = data.games || [];
+      const games = dedupeTrackedGames((data.games || []) as TrackedGame[]);
       
       // Show games immediately — don't block on SteamDB
       setTrackedGames(games);
@@ -633,6 +705,29 @@ export default function TrackingDashboard() {
     }
   }, [status, loadTrackedGames]);
 
+  useEffect(() => {
+    if (status !== 'authenticated') return;
+
+    const loadDownloadStatuses = async () => {
+      try {
+        const response = await fetch('/api/downloads/status', { cache: 'no-store' });
+        if (!response.ok) return;
+        const data = await response.json();
+        const statuses: Record<string, DownloadStatus> = {};
+        for (const job of data.jobs || []) {
+          statuses[String(job.trackedGameId)] = job;
+        }
+        setDownloadStatuses(statuses);
+      } catch {
+        // Download monitoring is optional; tracking remains usable without it.
+      }
+    };
+
+    void loadDownloadStatuses();
+    const interval = window.setInterval(() => void loadDownloadStatuses(), 30_000);
+    return () => window.clearInterval(interval);
+  }, [status]);
+
   const handleUntrack = async (gameId: string) => {
     try {
       const response = await fetch(`/api/tracking?gameId=${gameId}`, {
@@ -659,9 +754,9 @@ export default function TrackingDashboard() {
         method: 'POST'
       });
 
-      if (!response.ok) throw new Error('Failed to check for updates');
-      
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result?.error || 'Failed to check for updates');
+
       showInfo('Update Check Complete!', `Checked ${result.checked} games and found ${result.updatesFound} updates.`);
       
       // Reload tracked games to show any updates
@@ -673,75 +768,7 @@ export default function TrackingDashboard() {
     }
   };
 
-  // Check migration status
-  const checkMigrationStatus = useCallback(async () => {
-    setMigrationStatus(prev => ({ ...prev, checking: true }));
-    try {
-      const response = await fetch('/api/admin/migrate-titles');
-      if (response.ok) {
-        const data = await response.json();
-        setMigrationStatus(prev => ({
-          ...prev,
-          checking: false,
-          needsMigration: data.needsMigration,
-          total: data.totalGames,
-          lastCheck: Date.now()
-        }));
-      } else {
-        // Silently fail - migration check is non-critical
-        setMigrationStatus(prev => ({ ...prev, checking: false, lastCheck: Date.now() }));
-      }
-    } catch (error) {
-      console.error('Migration check error:', error);
-      setMigrationStatus(prev => ({ ...prev, checking: false, lastCheck: Date.now() }));
-    }
-  }, []);
 
-  // Check migration status when games are loaded
-  useEffect(() => {
-    if (trackedGames.length > 0 && !migrationStatus.lastCheck) {
-      checkMigrationStatus();
-    }
-  }, [trackedGames, migrationStatus.lastCheck, checkMigrationStatus]);
-
-  // Perform title migration
-  const performMigration = async () => {
-    const confirmed = await confirm(
-      'Migrate Game Titles',
-      'This will update the titles of your tracked games to show cleaned versions by default, with original titles available in Advanced mode. Continue?',
-      { confirmText: 'Migrate', cancelText: 'Cancel', type: 'warning' }
-    );
-    
-    if (!confirmed) return;
-
-    setMigrationStatus(prev => ({ ...prev, migrating: true }));
-    try {
-      const response = await fetch('/api/admin/migrate-titles', {
-        method: 'POST'
-      });
-      
-      if (response.ok) {
-        const data = await response.json();
-        showSuccess(`Successfully migrated ${data.migratedCount} games!`);
-        // Refresh the games list
-        loadTrackedGames();
-        // Reset migration status
-        setMigrationStatus(prev => ({
-          ...prev,
-          migrating: false,
-          needsMigration: 0,
-          lastCheck: Date.now()
-        }));
-      } else {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Migration failed');
-      }
-    } catch (error) {
-      console.error('Migration error:', error);
-      setMigrationStatus(prev => ({ ...prev, migrating: false }));
-      showError(error instanceof Error ? error.message : 'Migration failed');
-    }
-  };
 
   // Show loading spinner while checking auth
 
@@ -794,7 +821,25 @@ export default function TrackingDashboard() {
                 </span>
               )}
             </button>
-            <SequelNotifications />
+            <button
+              onClick={handleLibraryScan}
+              disabled={scanningLibrary}
+              className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl transition-all text-sm font-medium shadow-lg min-h-[48px]"
+              title="Scan the configured NAS library directory"
+            >
+              {scanningLibrary ? (
+                <span className="flex items-center gap-2">
+                  <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
+                  Scanning...
+                </span>
+              ) : (
+                <span className="flex items-center gap-2">
+                  <span>Scan Library</span>
+                </span>
+              )}
+            </button>
+            {/* Sequel detection is disabled (see utils/sequelDetection.ts), so
+                this panel would only ever be empty. */}
           </div>
 
           {/* Search/Filter Bar */}
@@ -875,38 +920,31 @@ export default function TrackingDashboard() {
                     </div>
                   </div>
                   
-                  {/* Title Migration Button */}
-                  {migrationStatus.needsMigration > 0 && (
-                    <button
-                      onClick={performMigration}
-                      disabled={migrationStatus.migrating}
-                      className="px-4 py-3 rounded-xl font-medium text-sm transition-all duration-200 shadow-lg bg-gradient-to-r from-blue-500 to-purple-500 text-white hover:from-blue-600 hover:to-purple-600 disabled:opacity-50 disabled:cursor-not-allowed"
-                      title={`Fix ${migrationStatus.needsMigration} games with uncleaned titles`}
-                    >
-                      <span className="flex items-center gap-2">
-                        <span>🔄</span>
-                        <span className="hidden sm:inline">
-                          {migrationStatus.migrating ? 'Fixing...' : `Fix Titles (${migrationStatus.needsMigration})`}
-                        </span>
-                        <span className="sm:hidden">
-                          {migrationStatus.migrating ? '...' : migrationStatus.needsMigration}
-                        </span>
-                      </span>
-                    </button>
-                  )}
+                  {/* Titles are cleaned on every write path, so there is nothing
+                      left for a manual fix-up to do. POST /api/admin/migrate-titles
+                      still exists as an admin escape hatch for legacy rows. */}
                 </div>
 
                 {/* Sort Controls */}
                 <div className="card-gradient backdrop-blur-sm border border-white/20 dark:border-white/10 px-4 py-3 rounded-xl shadow-lg">
                   <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                    <span className="text-sm font-medium text-slate-500 dark:text-slate-400">Sort by:</span>
-                    <div className="flex flex-wrap items-center gap-2 flex-1">
-                      {[
-                        { key: 'title', label: 'Title', icon: '📝' },
-                        { key: 'dateAdded', label: 'Added', icon: '📅' },
-                        { key: 'lastChecked', label: 'Checked', icon: '🔍' },
-                        { key: 'lastUpdated', label: 'Updated', icon: '⚡' }
-                      ].map((option) => (
+                    {/* Collapsed by default: the chip names the active sort, so
+                        the four buttons only take space while actually choosing. */}
+                    <button
+                      onClick={() => setShowSortOptions(v => !v)}
+                      className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium bg-white/50 dark:bg-gray-700/50 text-gray-700 dark:text-gray-300 hover:bg-white/70 dark:hover:bg-gray-700/70 transition-all shrink-0"
+                      title={showSortOptions ? 'Hide sort options' : 'Change sort order'}
+                      aria-expanded={showSortOptions}
+                    >
+                      <span>⇅</span>
+                      <span>
+                        {SORT_OPTIONS.find(o => o.key === sortBy)?.label || 'Sort'}
+                      </span>
+                      <span className="font-bold">{sortOrder === 'asc' ? '↑' : '↓'}</span>
+                      <span className={`transition-transform ${showSortOptions ? 'rotate-180' : ''}`}>⌄</span>
+                    </button>
+                    <div className={`${showSortOptions ? 'flex' : 'hidden'} flex-wrap items-center gap-2 flex-1`}>
+                      {SORT_OPTIONS.map((option) => (
                         <button
                           key={option.key}
                           onClick={() => handleSortChange(option.key as typeof sortBy)}
@@ -1101,7 +1139,9 @@ export default function TrackingDashboard() {
                 gogLatestBuildId={gogLatest[game._id]?.buildId}
                 gogLatestDate={gogLatest[game._id]?.date}
                 steamdbUpdate={game.steamdbUpdate}
+                libraryMatch={game.libraryMatch}
                 updateHistory={game.updateHistory}
+                downloadStatus={downloadStatuses[game._id]}
                 onUntrack={async () => {
                   const confirmed = await confirm(
                     'Remove Game from Tracking',

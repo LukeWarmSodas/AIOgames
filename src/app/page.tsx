@@ -12,18 +12,28 @@ import { cleanGameTitle } from '../utils/steamApi';
 import { getProxiedImageUrl } from '../utils/imageProxy';
 import { PageLayoutSettings } from '../components/PageLayoutSettings';
 import { usePersistedHomepagePreferences } from '../hooks/usePersistedPagePreferences';
+import {
+  buildHomeFeedKey,
+  clearHomeFeedCache,
+  readHomeFeed,
+  saveHomeFeedScroll,
+  writeHomeFeed,
+} from '../utils/homeFeedCache';
 import { buildCustomGridStyle } from '../utils/pagePreferences';
+import { analyzeGameTitle, normalizeBuildNumber, normalizeVersionNumber } from '../utils/versionDetection';
 
 type TrackedGameInfo = {
   trackedId: string;
   gameId: string;
   version: string;
+  build: string;
   priority: number;
   fullTitle: string;
 };
 
 type TrackState = {
   isExactTracked: boolean;
+  isTrackedRelease: boolean;
   hasTrackedVariant: boolean;
   trackedVersion?: string;
   trackedLabel?: string;
@@ -83,7 +93,14 @@ function DashboardInner() {
   const { confirm } = useConfirm();
   const router = useRouter();
   const searchParams = useSearchParams();
+  /** Offset to restore once a cached feed has painted; null when not restoring. */
+  const pendingScrollRef = useRef<number | null>(null);
   const [refineText, setRefineText] = useState('');
+  // Mirrors of the filter/refine state, read by the stable loadRecentGames.
+  const selectedSitesRef = useRef<string[]>(selectedSites);
+  const refineTextRef = useRef<string>(refineText);
+  selectedSitesRef.current = selectedSites;
+  refineTextRef.current = refineText;
   const [showRefine, setShowRefine] = useState(false);
   const homepagePrefs = usePersistedHomepagePreferences(status === 'authenticated');
   const {
@@ -300,7 +317,7 @@ function DashboardInner() {
 
       return () => clearTimeout(timer);
     }
-  }, [searchParams, getFetchSignal]);
+  }, [searchParams, getFetchSignal, setRecentGamesVisible]);
 
   // Load tracked games from localStorage or API
   const loadTrackedGames = useCallback(async () => {
@@ -318,12 +335,16 @@ function DashboardInner() {
           for (const game of data.games) {
             const cleaned = cleanGameTitle(game.title || game.originalTitle || '');
             if (cleaned) {
+              const trackedAnalysis = analyzeGameTitle(
+                [game.originalTitle, game.title, game.lastKnownVersion].filter(Boolean).join(' '),
+              );
               const info: TrackedGameInfo = {
                 trackedId: game._id,
                 gameId: game.gameId,
-                version: game.lastKnownVersion || '',
+                version: game.currentVersionNumber || trackedAnalysis.detectedVersion || '',
+                build: game.currentBuildNumber || trackedAnalysis.detectedBuild || '',
                 priority: game.priority || 2,
-                fullTitle: game.title || game.originalTitle || ''
+                fullTitle: game.originalTitle || game.title || ''
               };
               idMap.set(String(game.gameId), info);
               
@@ -353,6 +374,28 @@ function DashboardInner() {
   // clobbering the grid with fresh recent-uploads data. The user sees fully
   // enriched data on the next navigation / manual Refresh click.
   const loadRecentGames = useCallback(async (forceRefresh = false) => {
+    // Read the current filter/refine through refs rather than closing over the
+    // state values. This keeps loadRecentGames stable across filter changes:
+    // the initial-load effect below depends on its identity, and if a filter
+    // change recreated it, that effect would re-fire an unfiltered recent load
+    // that clobbers whatever the just-clicked filter had fetched (the filter's
+    // own handler owns the filtered fetch).
+    const cacheKey = buildHomeFeedKey('', selectedSitesRef.current, refineTextRef.current);
+
+    // Coming back from a game page: render the previous feed straight away
+    // rather than blanking the grid for the length of a scrape. The scroll
+    // restore below depends on the cards existing, so this has to happen
+    // before any await.
+    if (!forceRefresh) {
+      const cached = readHomeFeed<Game>(cacheKey);
+      if (cached) {
+        setGames(cached.games);
+        pendingScrollRef.current = cached.scrollY;
+        setLoading(false);
+        return;
+      }
+    }
+
     const signal = getFetchSignal();
     setLoading(true);
     setError(null);
@@ -367,6 +410,7 @@ function DashboardInner() {
       const data = await response.json();
       if (signal.aborted) return;
       setGames(data);
+      writeHomeFeed(cacheKey, data);
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
       setError(err instanceof Error ? err.message : 'Failed to fetch recent games');
@@ -413,6 +457,7 @@ function DashboardInner() {
       // of them returned anything and we auto-widened to the default set.
       const resultsArr: Game[] = Array.isArray(data) ? data : (data?.results ?? []);
       setGames(resultsArr);
+      writeHomeFeed(buildHomeFeedKey(searchQuery, selectedSites, refineText), resultsArr);
       setFallbackFromSites(
         Array.isArray(data?.fallbackFromSites) && data.fallbackFromSites.length > 0
           ? data.fallbackFromSites
@@ -432,6 +477,79 @@ function DashboardInner() {
   useEffect(() => {
     loadRecentGames();
   }, [loadRecentGames]);
+
+  // Record where the user is, so returning from a game page lands in the same
+  // place. Throttled through rAF because scroll fires far more often than
+  // sessionStorage should be written.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const key = buildHomeFeedKey(searchQuery, selectedSites, refineText);
+    let frame = 0;
+
+    const persist = () => {
+      frame = 0;
+      saveHomeFeedScroll(key, window.scrollY);
+    };
+    const onScroll = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(persist);
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+      // Catch the final position, including when navigating away mid-scroll.
+      saveHomeFeedScroll(key, window.scrollY);
+    };
+  }, [searchQuery, selectedSites, refineText]);
+
+  // Restore after the restored cards exist; scrolling before they render would
+  // hit a short page and be clamped to the top.
+  useEffect(() => {
+    const target = pendingScrollRef.current;
+    if (target === null || games.length === 0) return;
+    pendingScrollRef.current = null;
+    if (target <= 0) return;
+
+    // A single frame is not enough: the grid grows for a while after the games
+    // are set as cards mount and their (deferred) posters load, so an early
+    // scrollTo lands against a still-short page and is clamped near the top.
+    // Re-apply the target until the page is tall enough to honour it, capped in
+    // time, and abandon the moment the user scrolls so we never fight them.
+    let cancelled = false;
+    let elapsed = 0;
+    const DEADLINE_MS = 3000;
+    const STEP_MS = 80;
+
+    const stop = () => {
+      cancelled = true;
+      window.removeEventListener('wheel', stop);
+      window.removeEventListener('touchmove', stop);
+      window.removeEventListener('keydown', stop);
+    };
+
+    // Passive listeners: any genuine scroll intent hands control back to the user.
+    window.addEventListener('wheel', stop, { passive: true });
+    window.addEventListener('touchmove', stop, { passive: true });
+    window.addEventListener('keydown', stop);
+
+    const step = () => {
+      if (cancelled) return;
+      window.scrollTo(0, target);
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      const settled = maxScroll >= target - 2 && Math.abs(window.scrollY - target) <= 2;
+      if (settled || elapsed >= DEADLINE_MS) {
+        stop();
+        return;
+      }
+      elapsed += STEP_MS;
+      window.setTimeout(step, STEP_MS);
+    };
+    step();
+
+    return stop;
+  }, [games]);
 
   // Load tracked games when authentication status changes
   useEffect(() => {
@@ -466,6 +584,7 @@ function DashboardInner() {
       if (trackedGames.has(game.id) && exactTracked) {
         return {
           isExactTracked: true,
+          isTrackedRelease: true,
           hasTrackedVariant: false,
           trackedVersion: exactTracked.version || undefined,
           trackedLabel: exactTracked.version ? `Tracking ${exactTracked.version}` : 'Tracked'
@@ -473,22 +592,57 @@ function DashboardInner() {
       }
       
       if (!cleaned) {
-        return { isExactTracked: false, hasTrackedVariant: false };
+        return { isExactTracked: false, isTrackedRelease: false, hasTrackedVariant: false };
       }
       
       const exactMatches = trackedTitles.get(cleaned);
       if (exactMatches && exactMatches.length > 0) {
         const sorted = [...exactMatches].sort((a, b) => a.priority - b.priority);
         const best = sorted[0];
+        const candidateAnalysis = analyzeGameTitle(game.originalTitle || game.title);
+        const candidateVersion = candidateAnalysis.detectedVersion
+          ? normalizeVersionNumber(candidateAnalysis.detectedVersion)
+          : '';
+        const candidateBuild = candidateAnalysis.detectedBuild
+          ? normalizeBuildNumber(candidateAnalysis.detectedBuild)
+          : '';
+        const matchingRelease = sorted.find((tracked) => {
+          const trackedVersion = tracked.version ? normalizeVersionNumber(tracked.version) : '';
+          const trackedBuild = tracked.build ? normalizeBuildNumber(tracked.build) : '';
+          return Boolean(
+            (candidateVersion && trackedVersion && candidateVersion === trackedVersion) ||
+            (candidateBuild && trackedBuild && candidateBuild === trackedBuild)
+          );
+        });
+
+        if (matchingRelease) {
+          const versionMatches = Boolean(
+            candidateVersion &&
+            matchingRelease.version &&
+            candidateVersion === normalizeVersionNumber(matchingRelease.version)
+          );
+          const matchedValue = versionMatches ? matchingRelease.version : matchingRelease.build;
+          return {
+            isExactTracked: false,
+            isTrackedRelease: true,
+            hasTrackedVariant: false,
+            trackedVersion: matchedValue || undefined,
+            trackedLabel: versionMatches
+              ? `Tracking version ${matchingRelease.version}`
+              : `Tracking build ${matchingRelease.build}`
+          };
+        }
+
         return {
           isExactTracked: false,
+          isTrackedRelease: false,
           hasTrackedVariant: true,
           trackedVersion: best.version || undefined,
           trackedLabel: best.version ? `Tracking another version (${best.version})` : 'Tracking another version'
         };
       }
       
-      return { isExactTracked: false, hasTrackedVariant: false };
+      return { isExactTracked: false, isTrackedRelease: false, hasTrackedVariant: false };
     }, [trackedGames, trackedGamesById, trackedTitles]);
 
     const extractAppId = useCallback((game: Game): string | null => {
@@ -654,7 +808,7 @@ function DashboardInner() {
         console.error('Track game error:', error);
         notify?.showError('Failed to track game');
       }
-    }, [status, router, notify, confirm, loadTrackedGames]);
+    }, [status, router, notify, confirm, loadTrackedGames, extractAppId]);
 
     const handleUntrackGame = useCallback(async (game: Game) => {
       try {
@@ -930,7 +1084,7 @@ function DashboardInner() {
               )}
               {!searchQuery && (
                 <button
-                  onClick={() => loadRecentGames(true)}
+                  onClick={() => { clearHomeFeedCache(); loadRecentGames(true); }}
                   disabled={loading}
                   className="text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-200 font-medium disabled:opacity-50"
                 >
@@ -1023,13 +1177,14 @@ function DashboardInner() {
                       onlineFix={game.siteType === 'csrin' && Boolean(game.csrinOnlineFix)}
                       image={game.image}
                       badge={game.source}
-                      badgeColor={trackState.isExactTracked ? 'green' : trackState.hasTrackedVariant ? 'yellow' : 'blue'}
+                      badgeColor={trackState.isExactTracked ? 'purple' : trackState.isTrackedRelease ? 'green' : trackState.hasTrackedVariant ? 'yellow' : 'blue'}
                       hasUpdate={false}
                       isTracked={trackState.isExactTracked}
+                      isTrackedRelease={trackState.isTrackedRelease}
                       hasTrackedVariant={trackState.hasTrackedVariant}
                       trackedVersion={trackState.trackedVersion}
                       trackedLabel={trackState.trackedLabel}
-                      onTrack={status === 'authenticated' && !trackState.isExactTracked ? () => handleTrackGame(game) : undefined}
+                      onTrack={status === 'authenticated' && !trackState.isTrackedRelease ? () => handleTrackGame(game) : undefined}
                       onUntrack={status === 'authenticated' && trackState.isExactTracked ? () => handleUntrackGame(game) : undefined}
                       trackButtonText={trackState.hasTrackedVariant ? '↻ Track This Version' : '➕ Track Game'}
                       className={layoutMode === 'horizontal' ? 'min-w-[160px] snap-start shrink-0' : ''}

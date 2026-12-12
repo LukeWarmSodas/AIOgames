@@ -12,6 +12,7 @@ import { filterGamesBySearchQuery } from '../../utils/searchQueryFilter';
 import {
   fetchCsrinRecentFromBackend,
   fetchCsrinSearchFromBackend,
+  fetchPostDetailsFromBackend,
   fetchSkidrowRecentFromBackend,
 } from '../csrinBackend';
 import {
@@ -476,6 +477,18 @@ export async function getPostDetails(postId: string, site: string): Promise<Post
   const siteConfig = SITE_CONFIGS[site] as SiteConfig | undefined;
   if (!siteConfig) {
     return { success: false, cached: false, error: `Invalid site: ${site}` };
+  }
+
+  // Covers every server-side caller (auto-download, JD2 send, RSS), not just
+  // the /links route, so none of them fall back to the retired Node scraper.
+  if (siteConfig.type === 'skidrow') {
+    const result = await fetchPostDetailsFromBackend(site, postId);
+    return {
+      success: result.success,
+      post: result.post as unknown as TransformedPost | undefined,
+      cached: false,
+      error: result.error,
+    };
   }
 
   try {

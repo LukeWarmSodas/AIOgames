@@ -4,8 +4,11 @@
 // All games are checked uniformly (hourly) - individual notification preferences are handled per-game
 
 import connectDB from '../lib/db';
-import { TrackedGame, User } from '../lib/models';
+import { TrackedGame } from '../lib/models';
+import { libraryWatcher } from '../lib/libraryWatcher';
+import { getLocalProfile } from '../lib/localProfile';
 import logger from '../utils/logger';
+import { processSingleton } from './processSingleton';
 
 interface ScheduledCheck {
   userId: string;
@@ -20,6 +23,8 @@ class UpdateScheduler {
   private cacheWarmInterval: NodeJS.Timeout | null = null;
   private rssDownloadLinksCacheInterval: NodeJS.Timeout | null = null;
   private titleMigrationInterval: NodeJS.Timeout | null = null;
+  private jd2MonitorInterval: NodeJS.Timeout | null = null;
+  private isJd2MonitorRunning = false;
   private scheduledChecks = new Map<string, ScheduledCheck>();
   private readonly CHECK_FREQUENCY_HOURS = 1; // All games checked hourly
 
@@ -82,6 +87,9 @@ class UpdateScheduler {
       }
     }, 6 * 60 * 60 * 1000); // 6 hours
 
+    const jd2MonitorMs = Math.max(30_000, parseInt(process.env.JD2_MONITOR_INTERVAL_MS || '', 10) || 60_000);
+    this.jd2MonitorInterval = setInterval(() => void this.monitorJd2(), jd2MonitorMs);
+
     // Initial load of scheduled checks
     this.loadScheduledChecks();
     
@@ -93,6 +101,10 @@ class UpdateScheduler {
 
     // Initial title migration (delayed by 2 minutes to let app start and avoid startup congestion)
     setTimeout(() => this.autoMigrateTitles(), 120000);
+
+    // Let JD2 ingest startup API jobs before the first status query.
+    setTimeout(() => void this.monitorJd2(), 45_000);
+    void libraryWatcher.start();
     
     logger.info('✅ Update scheduler started successfully');
   }
@@ -120,7 +132,25 @@ class UpdateScheduler {
       clearInterval(this.titleMigrationInterval);
       this.titleMigrationInterval = null;
     }
+    if (this.jd2MonitorInterval) {
+      clearInterval(this.jd2MonitorInterval);
+      this.jd2MonitorInterval = null;
+    }
+    libraryWatcher.stop();
     logger.info('⏹️ Update scheduler stopped');
+  }
+
+  private async monitorJd2(): Promise<void> {
+    if (this.isJd2MonitorRunning) return;
+    this.isJd2MonitorRunning = true;
+    try {
+      const { monitorJd2Downloads } = await import('./jd2Monitor');
+      await monitorJd2Downloads();
+    } catch (error) {
+      logger.error('JD2 status monitor error:', error);
+    } finally {
+      this.isJd2MonitorRunning = false;
+    }
   }
 
   /**
@@ -136,55 +166,17 @@ class UpdateScheduler {
 
       await connectDB();
 
-      // Get all users with tracked games (all active games are checked uniformly)
-      const usersWithGames = await User.aggregate([
-        {
-          $lookup: {
-            from: 'trackedgames',
-            localField: '_id',
-            foreignField: 'userId',
-            as: 'trackedGames'
-          }
-        },
-        {
-          $match: {
-            'trackedGames': { $exists: true, $ne: [] }
-          }
-        },
-        {
-          $project: {
-            _id: 1,
-            preferences: 1,
-            trackedGames: {
-              $filter: {
-                input: '$trackedGames',
-                cond: { $eq: ['$$this.isActive', true] }
-              }
-            }
-          }
-        },
-        {
-          $match: {
-            'trackedGames': { $exists: true, $ne: [] }
-          }
-        }
-      ]);
-
-      logger.info(`📊 Found ${usersWithGames.length} users with tracked games`);
-
-      for (const user of usersWithGames) {
-        // All users get the same check frequency (hourly)
+      const profile = await getLocalProfile();
+      const hasSharedGames = await TrackedGame.exists({ userId: profile.id, isActive: true });
+      if (hasSharedGames) {
         const lastCheck = new Date();
-        const nextCheck = this.calculateNextCheck(lastCheck);
-
-        this.scheduledChecks.set(user._id.toString(), {
-          userId: user._id.toString(),
+        this.scheduledChecks.set(profile.id, {
+          userId: profile.id,
           lastCheck,
-          nextCheck
+          nextCheck: this.calculateNextCheck(lastCheck),
         });
       }
-
-      logger.info(`✅ Loaded ${this.scheduledChecks.size} scheduled checks (all hourly)`);
+      logger.info(`Loaded ${this.scheduledChecks.size} shared library schedule`);
     } catch (error) {
       logger.error('❌ Error loading scheduled checks:', error);
     }
@@ -444,9 +436,10 @@ class UpdateScheduler {
   /**
    * Add or update a user's scheduled check
    */
-  public async updateUserSchedule(userId: string): Promise<void> {
+  public async updateUserSchedule(_userId: string): Promise<void> {
     try {
       await connectDB();
+      const { id: userId } = await getLocalProfile();
 
       // Get user's tracked games
       const trackedGames = await TrackedGame.find({ 
@@ -471,9 +464,9 @@ class UpdateScheduler {
         nextCheck
       });
 
-      logger.info(`📅 Updated schedule for user ${userId}: hourly checks, next at ${nextCheck.toISOString()}`);
+      logger.info(`Updated shared library schedule: hourly checks, next at ${nextCheck.toISOString()}`);
     } catch (error) {
-      logger.error(`❌ Error updating user schedule for ${userId}:`, error);
+      logger.error('Error updating shared library schedule:', error);
     }
   }
 
@@ -524,7 +517,7 @@ class UpdateScheduler {
 }
 
 // Create singleton instance
-export const updateScheduler = new UpdateScheduler();
+export const updateScheduler = processSingleton('updateScheduler', () => new UpdateScheduler());
 
 // Handle graceful shutdown
 if (typeof process !== 'undefined') {

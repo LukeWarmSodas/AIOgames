@@ -667,7 +667,279 @@ gogVersionCacheSchema.index({ productId: 1, os: 1 }, { unique: true });
 // TTL index to automatically remove expired documents
 gogVersionCacheSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
+const libraryGameSchema = new mongoose.Schema({
+  filePath: {
+    type: String,
+    required: true,
+    unique: true,
+    index: true
+  },
+  fileName: {
+    type: String,
+    required: true
+  },
+  relativePath: {
+    type: String,
+    required: true
+  },
+  title: {
+    type: String,
+    required: true
+  },
+  normalizedTitle: {
+    type: String,
+    required: true,
+    index: true
+  },
+  extension: {
+    type: String,
+    required: true
+  },
+  fileSizeBytes: {
+    type: Number,
+    default: null
+  },
+  mtimeMs: {
+    type: Number,
+    required: true
+  },
+  contentKey: {
+    type: String,
+    required: true
+  },
+  lastSeenAt: {
+    type: Date,
+    required: true,
+    index: true
+  },
+  isActive: {
+    type: Boolean,
+    default: true,
+    index: true
+  }
+}, {
+  timestamps: true
+});
+
+libraryGameSchema.index({ normalizedTitle: 1, isActive: 1 });
+
+const libraryTrackingExclusionSchema = new mongoose.Schema({
+  userId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required: true,
+    index: true
+  },
+  normalizedTitle: {
+    type: String,
+    required: true
+  },
+  libraryGameId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'LibraryGame',
+    default: null
+  },
+  sourceGameId: {
+    type: String,
+    default: ''
+  }
+}, {
+  timestamps: true
+});
+
+libraryTrackingExclusionSchema.index({ userId: 1, normalizedTitle: 1 }, { unique: true });
+
+const libraryScanJobSchema = new mongoose.Schema({
+  status: {
+    type: String,
+    enum: ['running', 'completed', 'failed'],
+    required: true,
+    index: true
+  },
+  startedAt: {
+    type: Date,
+    required: true,
+    index: true
+  },
+  completedAt: {
+    type: Date
+  },
+  filesSeen: {
+    type: Number,
+    default: 0
+  },
+  gamesUpserted: {
+    type: Number,
+    default: 0
+  },
+  gamesSkipped: {
+    type: Number,
+    default: 0
+  },
+  gamesRemoved: {
+    type: Number,
+    default: 0
+  },
+  staleFilesDeleted: {
+    type: Number,
+    default: 0
+  },
+  staleDeleteErrors: {
+    type: Number,
+    default: 0
+  },
+  trackedCreated: {
+    type: Number,
+    default: 0
+  },
+  trackedExisting: {
+    type: Number,
+    default: 0
+  },
+  trackedExcluded: {
+    type: Number,
+    default: 0
+  },
+  /** Newly imported games that resolved to a Steam AppID during the scan. */
+  trackedVerified: {
+    type: Number,
+    default: 0
+  },
+  errorCount: {
+    type: Number,
+    default: 0
+  },
+  message: {
+    type: String,
+    default: ''
+  }
+}, {
+  timestamps: false
+});
+
+const autoDownloadJobSchema = new mongoose.Schema({
+  userId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required: true,
+    index: true
+  },
+  trackedGameId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'TrackedGame',
+    required: true,
+    index: true
+  },
+  gameTitle: {
+    type: String,
+    required: true
+  },
+  version: {
+    type: String,
+    default: ''
+  },
+  gameLink: {
+    type: String,
+    required: true
+  },
+  packageName: {
+    type: String,
+    required: true
+  },
+  downloader: {
+    type: String,
+    enum: ['jd2-api', 'qbittorrent', 'mixed'],
+    default: 'jd2-api'
+  },
+  status: {
+    type: String,
+    enum: ['queued', 'sent', 'waiting', 'downloading', 'stalled', 'captcha', 'offline', 'error', 'retrying', 'completed', 'skipped', 'failed'],
+    default: 'queued',
+    index: true
+  },
+  linkCount: {
+    type: Number,
+    default: 0
+  },
+  selectedHosts: [{
+    type: String
+  }],
+  hierarchy: [{
+    type: String
+  }],
+  downloadLinks: [{
+    service: String,
+    url: String,
+    type: String,
+    hostKey: String
+  }],
+  currentHost: {
+    type: String,
+    default: ''
+  },
+  attemptedHosts: [{
+    type: String
+  }],
+  jdPackageId: {
+    type: String,
+    default: ''
+  },
+  jdLinkIds: [{
+    type: String
+  }],
+  progressBytes: {
+    type: Number,
+    default: 0
+  },
+  totalBytes: {
+    type: Number,
+    default: 0
+  },
+  speedBytesPerSecond: {
+    type: Number,
+    default: 0
+  },
+  etaSeconds: {
+    type: Number,
+    default: 0
+  },
+  lastProgressAt: {
+    type: Date
+  },
+  lastStatusAt: {
+    type: Date
+  },
+  retryCount: {
+    type: Number,
+    default: 0
+  },
+  message: {
+    type: String,
+    default: ''
+  },
+  sentAt: {
+    type: Date
+  }
+}, {
+  timestamps: true
+});
+
+autoDownloadJobSchema.index({ trackedGameId: 1, gameLink: 1 }, { unique: true });
+
+// Generic key/value store for runtime-editable server settings, so values that
+// used to require an env change and restart (e.g. the trusted cs.rin.ru
+// uploader list) can be edited from the admin UI instead.
+const appSettingSchema = new mongoose.Schema({
+  key: { type: String, required: true, unique: true, index: true },
+  value: mongoose.Schema.Types.Mixed,
+}, { timestamps: true });
+
 // Create and export models
+export const AppSetting = mongoose.models.AppSetting || mongoose.model('AppSetting', appSettingSchema);
 export const User = mongoose.models.User || mongoose.model('User', userSchema);
 export const TrackedGame = mongoose.models.TrackedGame || mongoose.model('TrackedGame', trackedGameSchema);
 export const GOGVersionCache = mongoose.models.GOGVersionCache || mongoose.model('GOGVersionCache', gogVersionCacheSchema);
+export const LibraryGame = mongoose.models.LibraryGame || mongoose.model('LibraryGame', libraryGameSchema);
+export const LibraryTrackingExclusion = mongoose.models.LibraryTrackingExclusion || mongoose.model('LibraryTrackingExclusion', libraryTrackingExclusionSchema);
+export const LibraryScanJob = mongoose.models.LibraryScanJob || mongoose.model('LibraryScanJob', libraryScanJobSchema);
+export const AutoDownloadJob = mongoose.models.AutoDownloadJob || mongoose.model('AutoDownloadJob', autoDownloadJobSchema);

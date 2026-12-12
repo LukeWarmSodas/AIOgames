@@ -1,0 +1,47 @@
+# NAS stack: one container, no accounts. Put secrets in stack.env (MONGODB_URI,
+# IGDB_*, CSRIN_USERNAME / CSRIN_PASSWORD, TELEGRAM_BOT_TOKEN, ...).
+#
+# There is no login, so anyone who can reach the port controls the app,
+# including JDownloader accounts. Keep it on the LAN or behind a VPN.
+services:
+  aiogames:
+    image: ${AIOGAMES_IMAGE:-aiogames:nas}
+    build:
+      context: .
+      dockerfile: Dockerfile.nas
+    user: "0:0"
+    ports:
+      - "3001:3000"
+    env_file:
+      - stack.env
+    environment:
+      # The Atlas URI names no database; both halves must agree on this one.
+      - MONGODB_DB=${MONGODB_DB:-test}
+      # The address you open in a browser; used for links in notifications and RSS.
+      - NEXTAUTH_URL=${AIOGAMES_URL:-http://localhost:3001}
+      - FLARESOLVERR_URL=http://flaresolverr:8191/v1
+      - LIBRARY_ROOT=/library/games
+      - LIBRARY_DOWNLOAD_ROOT=/downloads/games
+      - LIBRARY_WATCH_ENABLED=true
+      - LIBRARY_WATCH_SETTLE_MS=30000
+      - LIBRARY_WATCH_POLL_INTERVAL_MS=60000
+      - LIBRARY_WATCH_SCAN_ON_START=true
+      # Built-in JDownloader. Saves to LIBRARY_DOWNLOAD_ROOT unless
+      # JD2_DOWNLOAD_ROOT says otherwise; both are paths in this container.
+      - JD2_AUTO_DOWNLOADS_ENABLED=true
+      - JD2_AUTO_START=true
+      - JD2_MONITOR_INTERVAL_MS=60000
+      - JD2_STALL_MINUTES=15
+      - JD2_MISSING_JOB_MINUTES=10
+      - JD2_FALLBACK_ON_CAPTCHA=true
+      - JD2_JAVA_OPTS=-Xmx512m
+    volumes:
+      # JDownloader.jar, its updates, accounts and download list.
+      - jd2:/data/jd2
+      - /mnt/main/games:/library/games
+      - /mnt/main/downloads:/downloads/games
+    stop_grace_period: 40s
+    restart: unless-stopped
+
+volumes:
+  jd2:

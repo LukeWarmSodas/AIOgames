@@ -10,8 +10,18 @@ interface AuthProviderProps {
 export default function AuthProvider({ children }: AuthProviderProps) {
   return (
     <SessionProvider
-      refetchOnWindowFocus={true}
-      refetchInterval={5 * 60} // refresh every 5 minutes to keep role/claims fresh
+      session={{
+        user: {
+          id: 'local',
+          email: 'local@aiogames.invalid',
+          name: 'Local Library',
+          username: 'local',
+          role: 'owner',
+        },
+        expires: '2999-12-31T23:59:59.999Z',
+      }}
+      refetchOnWindowFocus={false}
+      refetchInterval={0}
     >
       {children}
     </SessionProvider>

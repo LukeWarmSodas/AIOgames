@@ -72,6 +72,10 @@ export function getCachedRecent(): CachedRecent | null {
 
 export function setCachedRecent(next: CachedRecent | null): void {
   cachedRecent = next;
+  // A fresh scrape brings new posters, so the one-shot fallback pass is armed
+  // again and the previous set's failure record is cleared.
+  imageRecoveryAttempted = false;
+  unfetchablePosters.clear();
 }
 
 // ─── Per-title failure cooldowns ───────────────────────────────────────────
@@ -140,6 +144,19 @@ export function hasNativeAppId(game: Game): boolean {
 let enrichmentRunning = false;
 let appIdEnrichmentRunning = false;
 let imagePrefetchRunning = false;
+/** Bounds the fallback re-enrichment to one extra pass per scrape. */
+let imageRecoveryAttempted = false;
+/**
+ * Poster URLs the prefetch pass could not retrieve, for this set of results.
+ *
+ * The image cache's own failure record expires after 30 seconds, which is the
+ * right cadence for deciding when to retry a fetch but far too short to drive
+ * enrichment: a prefetch over a full grid runs for minutes, so the earliest
+ * failures would have lapsed before enrichment is asked about them. This set
+ * is derived from whether the bytes actually landed in the cache, so it does
+ * not depend on timing at all.
+ */
+const unfetchablePosters = new Set<string>();
 
 export function enrichInBackground(): void {
   if (enrichmentRunning || !cachedRecent) return;
@@ -147,13 +164,24 @@ export function enrichInBackground(): void {
   pruneFailedTitleMap(failedImageTitles);
 
   const gamesNeedingImages = cachedRecent.results.filter((g: Game) => {
-    if (g.image) return false;
+    // A poster URL that cannot actually be fetched is no better than none:
+    // when a site's images are refused (Cloudflare blocking this host's IP,
+    // for instance) the card renders empty. Those games used to be skipped
+    // here purely because the field was non-empty, so the IGDB fallback never
+    // ran and they stayed imageless. `unfetchablePosters` is populated by the
+    // prefetch pass, so this reads its result rather than re-fetching.
+    if (g.image && !unfetchablePosters.has(g.image as string)) return false;
     const searchTitle = (g.title as string).trim();
     if (!searchTitle) return false;
     return shouldRetryTitle(failedImageTitles, searchTitle.toLowerCase());
   });
 
   if (gamesNeedingImages.length === 0) return;
+
+  // Freeze exactly which games were selected, so the write-back applies the
+  // fallback to the same set the loop resolved for. Re-testing the condition
+  // there would risk drift if any state changed mid-run.
+  const selectedIds = new Set(gamesNeedingImages.map(g => String(g.id)));
 
   enrichmentRunning = true;
   console.log(`[Recent] Background enrichment starting for ${gamesNeedingImages.length} games...`);
@@ -180,7 +208,7 @@ export function enrichInBackground(): void {
 
       if (imageMap.size > 0 && cachedRecent) {
         cachedRecent.results = cachedRecent.results.map((game: Game) => {
-          if (!game.image) {
+          if (selectedIds.has(String(game.id))) {
             const searchTitle = (game.title as string).trim();
             const igdbImage = imageMap.get(searchTitle);
             if (igdbImage) return { ...game, image: igdbImage } as Game;
@@ -219,6 +247,29 @@ export function prefetchImageBytesInBackground(): void {
     try {
       const cachedCount = await prefetchImageBatch(urls, 3);
       console.log(`[Recent] Background image-byte prefetch done: ${cachedCount}/${urls.length} cached`);
+
+      // Record which posters did not make it into the byte cache. This is the
+      // ground truth for "unfetchable" and, unlike the cache's 30s failure
+      // record, does not lapse while enrichment runs.
+      let newlyUnfetchable = 0;
+      for (const url of urls) {
+        if (!getCachedImage(url) && !unfetchablePosters.has(url)) {
+          unfetchablePosters.add(url);
+          newlyUnfetchable += 1;
+        }
+      }
+
+      // This pass is what discovers unfetchable posters, and it runs after
+      // enrichment, so the first enrichment could not have known about them.
+      // Re-run it once so those games get an IGDB fallback now rather than on
+      // some later scrape. Bounded to a single extra pass per scrape:
+      // enrichment ends by calling this function, so an unconditional re-run
+      // would ping-pong.
+      if (newlyUnfetchable > 0 && !imageRecoveryAttempted) {
+        imageRecoveryAttempted = true;
+        console.log(`[Recent] ${newlyUnfetchable} poster(s) unreachable, re-running enrichment for fallbacks`);
+        enrichInBackground();
+      }
     } catch (error) {
       console.error('[Recent] Background image-byte prefetch error:', error);
     } finally {
