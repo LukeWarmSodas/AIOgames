@@ -114,3 +114,58 @@ async def solve_captcha(captcha_id: int, body: CaptchaAnswer) -> dict:
 @router.post("/captchas/{captcha_id}/skip")
 async def skip_captcha(captcha_id: int) -> dict:
     return {"ok": bool(await _call("/captcha/skip", captcha_id, "SINGLE"))}
+
+
+_PACKAGE_FIELDS = {
+    "name": True, "status": True, "bytesLoaded": True, "bytesTotal": True,
+    "finished": True, "running": True, "speed": True, "eta": True, "saveTo": True,
+}
+
+
+def _download_row(package: dict) -> dict:
+    total, loaded = package.get("bytesTotal") or 0, package.get("bytesLoaded") or 0
+    finished = bool(package.get("finished"))
+    return {
+        "id": str(package.get("uuid")),
+        "name": package.get("name") or "Unnamed",
+        "state": "finished" if finished else "downloading" if package.get("running") else "waiting",
+        "status": package.get("status") or "",
+        "bytesLoaded": loaded,
+        "bytesTotal": total,
+        "speed": package.get("speed") or 0,
+        "eta": package.get("eta") or 0,
+        "saveTo": package.get("saveTo") or "",
+    }
+
+
+@router.get("/downloads")
+async def downloads() -> dict:
+    """Everything JD2 holds, whether or not the game is tracked.
+
+    Links sit in the linkgrabber while JD2 looks them up, so those are listed
+    too; otherwise a fresh send is invisible for its first several seconds.
+    """
+    packages = await _call("/downloadsV2/queryPackages", _PACKAGE_FIELDS) or []
+    pending = await _call("/linkgrabberv2/queryPackages", {
+        "name": True, "bytesTotal": True, "saveTo": True,
+        "availableOnlineCount": True, "availableOfflineCount": True,
+    }) or []
+
+    def dead(package: dict) -> bool:
+        return bool(package.get("offlineCount")) and not package.get("onlineCount")
+
+    rows = [
+        {
+            "id": f"pending-{package.get('uuid')}",
+            "name": package.get("name") or "Unnamed",
+            "state": "unavailable" if dead(package) else "checking",
+            "status": "No working links found" if dead(package) else "Getting links ready",
+            "bytesLoaded": 0,
+            "bytesTotal": package.get("bytesTotal") or 0,
+            "speed": 0,
+            "eta": 0,
+            "saveTo": package.get("saveTo") or "",
+        }
+        for package in pending
+    ]
+    return {"downloads": rows + [_download_row(package) for package in reversed(packages)]}

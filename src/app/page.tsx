@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { GamePosterCard } from '../components/GamePosterCard';
 import { AddCustomGame } from '../components/AddCustomGame';
+import { Jd2Downloads } from '../components/Jd2Downloads';
 import { useNotification } from '../contexts/NotificationContext';
 import { useConfirm } from '../contexts/ConfirmContext';
 import { SITES } from '../lib/sites';
@@ -847,6 +848,7 @@ function DashboardInner() {
             <AddCustomGame onGameAdded={loadTrackedGames} />
           </div>
         )}
+        <Jd2Downloads />
         {/* Mobile-optimized Search */}
         <form onSubmit={searchGames} className="mb-4 sm:mb-6">
           <div className="flex flex-col sm:flex-row gap-2">

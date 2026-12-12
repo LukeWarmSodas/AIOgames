@@ -6,6 +6,7 @@ import { useSession } from 'next-auth/react';
 import { TrackedGamePosterCard } from '../../components/TrackedGamePosterCard';
 
 import { AddCustomGame } from '../../components/AddCustomGame';
+import { Jd2Downloads } from '../../components/Jd2Downloads';
 import { useConfirm } from '../../contexts/ConfirmContext';
 import { cleanGameTitle } from '../../utils/steamApi';
 
@@ -802,6 +803,8 @@ export default function TrackingDashboard() {
             <div className="w-24 h-1 bg-gradient-to-r from-primary-500 to-accent-500 mx-auto sm:mx-0 mt-3 rounded-full"></div>
           </div>
           
+          <Jd2Downloads />
+
           {/* Enhanced Action Buttons */}
           <div className="flex flex-wrap justify-center sm:justify-start items-center gap-3 mb-6">
             <AddCustomGame onGameAdded={loadTrackedGames} />
