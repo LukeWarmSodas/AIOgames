@@ -98,7 +98,9 @@ class Jd2Manager:
 
     async def _supervise(self) -> None:
         # Logs from earlier runs may hold secrets (see _CHILD_ENV); none are needed.
-        shutil.rmtree(self.home / "logs", ignore_errors=True)
+        # The self-updater keeps its own copies under tmp.
+        for logs in (self.home / "logs", *self.home.glob("tmp/update/self/*/logs")):
+            shutil.rmtree(logs, ignore_errors=True)
         delay = _RESTART_DELAY
         while not self._stopping:
             started = time.monotonic()
@@ -148,7 +150,7 @@ class Jd2Manager:
                 if self.state != "running":
                     print(f"[jd2] ready, core revision {self.version}")
                 self.state, self.detail = "running", ""
-                self._check_myjd()
+                await self._check_myjd()
                 if self._package_folder_rule_differs() and not self._rules_restart_done:
                     # JD2 only writes its rule file while running for the first
                     # time, and loads it at startup, so bounce it once.
@@ -160,28 +162,39 @@ class Jd2Manager:
                     self.state, self.detail = "unresponsive", "the local API stopped answering"
             await asyncio.sleep(5 if self.state != "running" else 30)
 
-    def _check_myjd(self) -> None:
-        """Read the sign-in result from JD2's log; its settings never record it."""
+    async def _check_myjd(self) -> None:
+        """Work out the sign-in result, which JD2 never reports directly.
+
+        It only writes a sign-in log when an attempt fails. On success the
+        server assigns this JD2 a device ID, which then stays in its settings.
+        """
         if not self.myjd_email:
             return
+        failure = self._myjd_failure()
+        if failure:
+            self.myjd_state = f"failed: {failure}"
+        elif await self.call("/config/get", _MYJD_SETTINGS, None, "UniqueDeviceIDV2", timeout=5):
+            self.myjd_state = "connected"
+        else:
+            self.myjd_state = "signing in"
+
+    def _myjd_failure(self) -> str | None:
         logs = sorted(
             (self.home / "logs").rglob("*MyJDownloaderController.log.0"),
             key=lambda path: path.stat().st_mtime,
         )
         if not logs:
-            return
+            return None
         with logs[-1].open("rb") as log:
             log.seek(max(0, log.seek(0, os.SEEK_END) - 200_000))
-            text = log.read().decode("utf-8", "ignore")
-        _, found, attempt = text.rpartition("POST /my/connect")
-        if not found:
-            return
-        failure = re.search(r"client\.exceptions\.(\w+)Exception", attempt)
-        response = re.search(r"^HTTP/1\.\d (\d{3})", attempt, re.MULTILINE)
-        if response and response.group(1) == "200":
-            self.myjd_state = "connected"
-        elif failure:
-            self.myjd_state = f"failed: {failure.group(1)}"
+            failures = re.findall(r"client\.exceptions\.(\w+)Exception", log.read().decode("utf-8", "ignore"))
+        if not failures:
+            return None
+        # JD2 gives up on a rejected login but keeps retrying anything else, so
+        # an old entry of another kind means a later attempt got through.
+        rejected = re.search(r"Email|Auth|Login|Password", failures[-1])
+        recent = time.time() - logs[-1].stat().st_mtime < 600
+        return failures[-1] if rejected or recent else None
 
     # ── installation ───────────────────────────────────────────────────────
     async def _ensure_jar(self) -> None:
