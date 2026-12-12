@@ -92,6 +92,10 @@ export function calculateGameSimilarity(title1: string, title2: string): number 
   const clean1 = cleanGameTitle(title1).toLowerCase();
   const clean2 = cleanGameTitle(title2).toLowerCase();
 
+  // Every string contains "", so a title that cleans to nothing would score as
+  // a substring of every other game.
+  if (!clean1 || !clean2) return 0;
+
   // Exact match after cleaning
   if (clean1 === clean2) return 1.0;
 

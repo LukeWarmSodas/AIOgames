@@ -51,6 +51,12 @@ def main() -> int:
 
     print("--- clean_game_title ---")
     check("strips group/version", ct("Elden Ring v1.12.3 Build 19029387-RUNE"), "elden ring")
+    check("keeps word before known group", ct("Ember Express-TENOKE"), "ember express")
+    check("one-word title is not blanked", ct("Wonderfall-RUNE"), "wonderfall")
+    check("keeps hyphenated name", ct("Half-Life 2-RUNE"), "half life 2")
+    check("same with and without group", ct("Spider-Man-FLT"), ct("Spider-Man"))
+    check("keeps 2K year", ct("NBA 2K27-TENOKE"), "nba 2k27")
+    check("strips unknown group", ct("Hades-KaOs"), "hades")
 
     print(f"\n{'All checks passed.' if _failures == 0 else str(_failures) + ' check(s) failed.'}")
     return 1 if _failures else 0

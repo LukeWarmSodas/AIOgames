@@ -24,12 +24,20 @@ TRAILING_ROMAN_TO_ARABIC = {
 _I = re.IGNORECASE
 
 
+# A release group not known by name ("-KaOs"). Case-sensitive: capitalisation is
+# what separates a group from a hyphenated name ("Spider-Man"), so the title is
+# only lowercased after this runs. Mirrors SCENE_GROUP_SUFFIX in steamApi.ts.
+_SCENE_GROUP_SUFFIX = re.compile(
+    r"-(?=[A-Za-z0-9]*(?:[A-Z][A-Za-z0-9]*[A-Z]|[A-Za-z]\d|\d[A-Za-z]))[A-Za-z0-9]{3,}(?=\s|$)"
+)
+
+
 def _sub(pattern: str, repl: str, text: str, flags: int = _I) -> str:
     return re.sub(pattern, repl, text, flags=flags)
 
 
 def clean_game_title(title: str) -> str:
-    s = _decode(title or "").lower()
+    s = _decode(title or "")
 
     s = _sub(r"^\d+[-–—]\s*", "", s, 0)
 
@@ -115,18 +123,18 @@ def clean_game_title(title: str) -> str:
     s = _sub(r"\s*\+\s*", " ", s, 0)
 
     # Scene groups
-    s = _sub(r"-[A-Z0-9]{3,}$", "", s)
-    s = _sub(r"-[A-Z0-9]{3,}\s", " ", s)
-    s = _sub(r"\b[A-Z0-9]{3,}-$", "", s)
+    s = _SCENE_GROUP_SUFFIX.sub("", s)
     s = _sub(r"\[(CODEX|PLAZA|SKIDROW|EMPRESS|FITGIRL|DODI|RUNE|TENOKE|CPY|ALI213|3DM|RELOADED|RAZOR1911|PROPHET|HOODLUM|FAIRLIGHT|SIMPLEX|DARKZER0|CHRONOS|FLT|UNLEASHED|DEVIANCE|VITALITY|OUTLAWS|TINYISO)\]", "", s)
     s = _sub(r"\([A-Z0-9]{3,}\)", "", s)
+    s = s.lower()
 
     # Trademark
     s = _sub(r"[®™©]", "", s, 0)
 
     # Orphaned version letters/digits. The last two JS rules use variable-width
     # lookbehind; rewritten as capture-and-restore.
-    s = _sub(r"\s+v?\d+(\.\d+)*[a-z]\d*(?=\s|$)", "", s)
+    # k and x are excluded: "2K27", "5K" and "2x2" are names, not versions.
+    s = _sub(r"\s+v?\d+(\.\d+)*[a-jl-wyz]\d*(?=\s|$)", "", s)
     s = _sub(r"(^|\s)v[a-h]\d*(?=\s|$)", r"\1", s)          # was (?<=\s|^)v[a-h]\d*
     s = _sub(r"(\d\s+)[a-h]\d*(?=\s|$)", r"\1", s)          # was (?<=\d\s+)[a-h]\d*
 
