@@ -750,13 +750,25 @@ export function buildSteamSearchQueryVariants(query: string): string[] {
 }
 
 /**
+ * A release group we don't know by name, e.g. "-KaOs" or "-voices38".
+ *
+ * Case-sensitive on purpose: capitalisation is all that separates a group from
+ * the second half of a hyphenated name. A group has two or more capitals or
+ * mixes letters with digits; "Spider-Man" and "Half-Life" do neither. Titles
+ * must therefore not be lowercased until after this has run.
+ *
+ * Mirrored in backend/app/clean_title.py; change both together.
+ */
+const SCENE_GROUP_SUFFIX =
+  /-(?=[A-Za-z0-9]*(?:[A-Z][A-Za-z0-9]*[A-Z]|[A-Za-z]\d|\d[A-Za-z]))[A-Za-z0-9]{3,}(?=\s|$)/g;
+
+/**
  * Public function to clean and normalize game titles
  * @param title - Raw game title to clean
  * @returns Cleaned and normalized title
  */
 export function cleanGameTitle(title: string): string {
   return decodeHtmlEntities(title)
-    .toLowerCase()
     // Remove DODI-style leading post number prefix (e.g. "2276- Sniper Elite 5")
     .replace(/^\d+[-–—]\s*/, '')
     // Remove comprehensive piracy/release tags first - most common scene groups
@@ -842,12 +854,12 @@ export function cleanGameTitle(title: string): string {
     .replace(/\s*\+\s*[^+]*$/gi, '') // Remove everything after the first + symbol
     .replace(/\s*\+\s*/g, ' ') // Replace remaining + with spaces
     
-    // Remove scene groups - comprehensive pattern matching
-    .replace(/-[A-Z0-9]{3,}$/gi, '') // Scene groups at end like -RUNE, -TENOKE
-    .replace(/-[A-Z0-9]{3,}\s/gi, ' ') // Scene groups in middle
-    .replace(/\b[A-Z0-9]{3,}-$/gi, '') // Alternative scene group format
+    // Remove scene groups. Known ones were stripped by name above, which leaves
+    // a bare "-" that the dash normalisation below takes care of.
+    .replace(SCENE_GROUP_SUFFIX, '')
     .replace(/\[(CODEX|PLAZA|SKIDROW|EMPRESS|FITGIRL|DODI|RUNE|TENOKE|CPY|ALI213|3DM|RELOADED|RAZOR1911|PROPHET|HOODLUM|FAIRLIGHT|SIMPLEX|DARKZER0|CHRONOS|FLT|UNLEASHED|DEVIANCE|VITALITY|OUTLAWS|TINYISO)\]/gi, '') // Bracketed scene groups
     .replace(/\([A-Z0-9]{3,}\)/gi, '') // Parenthetical scene groups     
+    .toLowerCase()
     
     // Remove trademark symbols
     .replace(/[®™©]/g, '')
@@ -856,7 +868,8 @@ export function cleanGameTitle(title: string): string {
     // This preserves actual words like "beast" while removing version patterns.
     // Must handle letter+digit combos like "f12" left over from "v0.4.1f12" if the main
     // version regex missed them (shouldn't happen now, but kept as safety net).
-    .replace(/\s+v?\d+(\.\d+)*[a-z]\d*(?=\s|$)/gi, '') // Remove version patterns ending with letter+optional digits like "v1.2.3f12"
+    // k and x are excluded: "2K27", "5K" and "2x2" are names, not versions.
+    .replace(/\s+v?\d+(\.\d+)*[a-jl-wyz]\d*(?=\s|$)/gi, '') // Remove version patterns ending with letter+optional digits like "v1.2.3f12"
     .replace(/(?<=\s|^)v[a-h]\d*(?=\s|$)/gi, '') // Remove standalone version letters like "va", "vf12" etc
     .replace(/(?<=\d\s+)[a-h]\d*(?=\s|$)/gi, '') // Remove version letter+digits that follow numbers like "1 f12"
     
@@ -980,7 +993,6 @@ export function calculateGamePriority(title: string, preferRepacks: boolean = fa
  */
 export function cleanGameTitlePreserveEdition(title: string): string {
   return decodeHtmlEntities(title)
-    .toLowerCase()
     // Remove DODI-style leading post number prefix (e.g. "2276- Sniper Elite 5")
     .replace(/^\d+[-–—]\s*/, '')
     // Remove comprehensive piracy/release tags first - most common scene groups
@@ -1063,8 +1075,8 @@ export function cleanGameTitlePreserveEdition(title: string): string {
     .replace(/\([^)]*\)/g, '')     
     
     // Remove scene groups
-    .replace(/-[A-Z0-9]{3,}$/gi, '') // Scene groups at end like -RUNE, -TENOKE
-    .replace(/-[A-Z0-9]{3,}\s/gi, ' ') // Scene groups in middle     
+    .replace(SCENE_GROUP_SUFFIX, '')
+    .toLowerCase()
     
     // Remove trademark symbols
     .replace(/[®™©]/g, '')
@@ -1183,7 +1195,10 @@ export function calculateGameSimilarity(title1: string, title2: string): number 
 
   const clean1 = cleanTitle(title1);
   const clean2 = cleanTitle(title2);
-  
+
+  // A title that cleans to nothing would otherwise be a substring of every other.
+  if (!clean1 || !clean2) return 0;
+
   if (clean1 === clean2) return 1.0;
   
   // Enhanced normalization for better matching

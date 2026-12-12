@@ -5,6 +5,7 @@
 
 import connectDB from '../lib/db';
 import { TrackedGame, User } from '../lib/models';
+import { repairTruncatedTitles } from '../lib/titleRepair';
 import logger from '../utils/logger';
 
 interface ScheduledCheck {
@@ -81,6 +82,9 @@ class UpdateScheduler {
         logger.error('❌ Error in auto title migration:', error);
       }
     }, 6 * 60 * 60 * 1000); // 6 hours
+
+    // Update checks match on cleaned titles, so fix truncated ones straight away.
+    void this.repairTitles();
 
     // Initial load of scheduled checks
     this.loadScheduledChecks();
@@ -279,6 +283,17 @@ class UpdateScheduler {
 
     } catch (error) {
       logger.error(`❌ Failed to perform update check for user ${userId}:`, error);
+    }
+  }
+
+  /** Restore titles truncated by an earlier cleanGameTitle bug. */
+  private async repairTitles(): Promise<void> {
+    try {
+      await connectDB();
+      const repaired = await repairTruncatedTitles();
+      if (repaired) logger.info(`Repaired ${repaired} truncated title(s)`);
+    } catch (error) {
+      logger.error('Title repair failed:', error);
     }
   }
 
