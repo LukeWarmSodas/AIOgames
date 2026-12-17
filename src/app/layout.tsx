@@ -41,7 +41,7 @@ export default function RootLayout({
   return (
   <html lang="en" className="dark">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-hero text-slate-900 dark:text-slate-100 min-h-screen flex flex-col`}
+        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-hero text-slate-900 dark:text-slate-100 min-h-screen flex flex-col pb-16 md:pb-0`}
       >
         <AuthProvider>
           <ThemeProvider>
