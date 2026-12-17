@@ -126,6 +126,16 @@ function dedupeTrackedGames(games: TrackedGame[]): TrackedGame[] {
   );
 }
 
+type StatusFilter = 'all' | 'updates' | 'upToDate' | 'onNas';
+
+/** Filter chips above the grid; each one narrows the list by update status. */
+const STATUS_FILTERS: { key: StatusFilter; label: string; test: (game: TrackedGame) => boolean }[] = [
+  { key: 'all', label: 'All', test: () => true },
+  { key: 'updates', label: 'Updates', test: game => Boolean(game.hasNewUpdate) },
+  { key: 'upToDate', label: 'Up to date', test: game => !game.hasNewUpdate },
+  { key: 'onNas', label: 'On NAS', test: game => Boolean(game.libraryMatch) },
+];
+
 /** Shared by the collapsed summary chip and the expanded button row. */
 const SORT_OPTIONS = [
   { key: 'title', label: 'Title', icon: '📝' },
@@ -141,6 +151,7 @@ export default function TrackingDashboard() {
   const [trackedGames, setTrackedGames] = useState<TrackedGame[]>([]);
   const [filteredGames, setFilteredGames] = useState<TrackedGame[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [checkingSingleGame, setCheckingSingleGame] = useState<string | null>(null);
@@ -531,10 +542,16 @@ export default function TrackingDashboard() {
       );
     }
 
+    // Apply status chip
+    const chip = STATUS_FILTERS.find(f => f.key === statusFilter);
+    if (chip) {
+      games = games.filter(chip.test);
+    }
+
     // Apply sorting
     const sortedGames = sortGames(games, sortBy, sortOrder);
     setFilteredGames(sortedGames);
-  }, [trackedGames, searchQuery, sortBy, sortOrder, sortGames, getDisplayTitle]);
+  }, [trackedGames, searchQuery, statusFilter, sortBy, sortOrder, sortGames, getDisplayTitle]);
 
   // After loading tracked games, fetch latest Steam info for Steam-verified ones
   useEffect(() => {
@@ -797,9 +814,8 @@ export default function TrackingDashboard() {
         <div className="max-w-7xl mx-auto">
           {/* Page Header with enhanced styling */}
           <div className="text-center sm:text-left mb-6 sm:mb-8">
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-gradient mb-2">🎮 Your Tracked Games</h1>
-            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400">Manage your game collection and check for updates</p>
-            <div className="w-24 h-1 bg-gradient-to-r from-primary-500 to-accent-500 mx-auto sm:mx-0 mt-3 rounded-full"></div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white mb-1">Library</h1>
+            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400">Your tracked games and their update status</p>
           </div>
           
           {/* Enhanced Action Buttons */}
@@ -876,7 +892,7 @@ export default function TrackingDashboard() {
                     <div className="flex items-center gap-3 flex-shrink-0">
                       {/* Tracking Stats */}
                       <div className="card-gradient backdrop-blur-sm border border-white/20 dark:border-white/10 px-6 py-3 rounded-xl shadow-lg">
-                        <span className="text-sm font-medium text-slate-500 dark:text-slate-400">📊 Tracking: </span>
+                        <span className="text-sm font-medium text-slate-500 dark:text-slate-400">Tracking </span>
                         <span className="text-lg font-bold text-gradient">{trackedGames.length} games</span>
                       </div>
 
@@ -898,7 +914,7 @@ export default function TrackingDashboard() {
                       className={`
                         px-4 py-3 rounded-xl font-medium text-sm transition-all duration-200 shadow-lg flex-shrink-0
                         ${showAdvanced 
-                          ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white transform scale-105' 
+                          ? 'bg-warning-400 text-stone-900' 
                           : 'card-gradient backdrop-blur-sm border border-white/20 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                         }
                       `}
@@ -915,7 +931,7 @@ export default function TrackingDashboard() {
                   <div className="sm:hidden flex flex-col gap-3 items-center">
                     {/* Tracking Stats */}
                     <div className="card-gradient backdrop-blur-sm border border-white/20 dark:border-white/10 px-6 py-3 rounded-xl shadow-lg">
-                      <span className="text-sm font-medium text-slate-500 dark:text-slate-400">📊 Tracking: </span>
+                      <span className="text-sm font-medium text-slate-500 dark:text-slate-400">Tracking </span>
                       <span className="text-lg font-bold text-gradient">{trackedGames.length} games</span>
                     </div>
                   </div>
@@ -951,8 +967,8 @@ export default function TrackingDashboard() {
                           className={`
                             px-3 py-1.5 text-xs rounded-lg transition-all duration-200 flex items-center gap-1.5 font-medium
                             ${sortBy === option.key
-                              ? 'bg-primary-500 text-white shadow-md transform scale-105'
-                              : 'bg-white/50 dark:bg-gray-700/50 text-gray-700 dark:text-gray-300 hover:bg-white/70 dark:hover:bg-gray-700/70 hover:scale-105'
+                              ? 'bg-primary-500 text-white shadow-md'
+                              : 'bg-white/50 dark:bg-gray-700/50 text-gray-700 dark:text-gray-300 hover:bg-white/70 dark:hover:bg-gray-700/70'
                             }
                           `}
                           title={`Sort by ${option.label} ${sortBy === option.key ? (sortOrder === 'asc' ? '(A-Z)' : '(Z-A)') : ''}`}
@@ -981,7 +997,7 @@ export default function TrackingDashboard() {
                   {/* Mobile: Layout settings dropdown */}
                   <div className="sm:hidden ml-auto relative">
                     <button
-                      className="px-3 py-2 rounded-lg bg-gradient-to-r from-blue-500 to-cyan-500 text-white text-xs font-medium shadow"
+                      className="px-3 py-2 rounded-lg bg-primary-500 hover:bg-primary-600 text-white text-xs font-medium"
                       onClick={() => setShowLayoutDropdown(v => !v)}
                     >
                       ⚙️ Layout
@@ -1031,6 +1047,26 @@ export default function TrackingDashboard() {
                 </div>
               )}
 
+              {/* Status chips */}
+              <div className="flex flex-wrap gap-2 mt-4" role="group" aria-label="Filter by status">
+                {STATUS_FILTERS.map(filter => {
+                  const count = trackedGames.filter(filter.test).length;
+                  const active = statusFilter === filter.key;
+                  return (
+                    <button
+                      key={filter.key}
+                      type="button"
+                      onClick={() => setStatusFilter(filter.key)}
+                      aria-pressed={active}
+                      className={`chip ${active ? 'chip-active' : ''}`}
+                    >
+                      <span>{filter.label}</span>
+                      <span className={active ? 'text-white/80' : filter.key === 'updates' && count > 0 ? 'text-warning-600 dark:text-warning-300' : 'text-slate-400'}>{count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
               {searchQuery && (
                 <p className="text-sm text-gray-600 dark:text-gray-400 mt-4 text-center sm:text-left">
                   Found {filteredGames.length} game{filteredGames.length !== 1 ? 's' : ''} matching &quot;{searchQuery}&quot;
@@ -1075,6 +1111,19 @@ export default function TrackingDashboard() {
               </Link>
             </div>
           </div>
+        ) : !loading && !searchQuery && statusFilter !== 'all' && filteredGames.length === 0 ? (
+          <div className="text-center py-16">
+            <div className="card-gradient border border-slate-200 dark:border-white/10 rounded-2xl p-8 max-w-md mx-auto">
+              <h3 className="text-lg font-semibold text-slate-700 dark:text-slate-300 mb-2">Nothing here right now</h3>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">No tracked games match this filter.</p>
+              <button
+                onClick={() => setStatusFilter('all')}
+                className="btn-primary inline-flex items-center gap-2 px-6 py-3"
+              >
+                Show all games
+              </button>
+            </div>
+          </div>
         ) : !loading && searchQuery && filteredGames.length === 0 ? (
           <div className="text-center py-16">
             <div className="card-gradient backdrop-blur-sm border border-white/20 dark:border-white/10 rounded-xl p-8 max-w-md mx-auto">
@@ -1105,7 +1154,7 @@ export default function TrackingDashboard() {
             <div 
               className={`
                 ${layoutMode === 'grid' 
-                  ? 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4 sm:gap-6'
+                  ? 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-x-3 gap-y-5 sm:gap-x-5 sm:gap-y-7'
                   : 'flex flex-row gap-6 overflow-x-auto pb-4 snap-x snap-mandatory'
                 }
               `}
