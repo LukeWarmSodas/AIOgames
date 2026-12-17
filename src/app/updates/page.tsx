@@ -222,7 +222,7 @@ export default function UpdatesPage() {
                           
                           <div className="space-y-3">
                             <h4 className="text-sm font-medium text-gray-700 dark:text-gray-300">Recent Update History:</h4>
-                            {game.updateHistory.slice(0, 3).map((update, idx) => (
+                            {game.updateHistory.slice(0, 2).map((update, idx) => (
                               <div key={idx} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700 rounded-lg">
                                 <div className="flex items-center space-x-3">
                                   {getSignificanceBadge(update.significance)}

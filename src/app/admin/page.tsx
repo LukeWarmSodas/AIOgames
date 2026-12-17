@@ -283,19 +283,19 @@ export default function AdminDashboard() {
   };
 
   if (status === 'loading') {
-    return <div className="min-h-screen bg-gray-100 dark:bg-gray-900 flex items-center justify-center">
+    return <div className="min-h-screen bg-hero flex items-center justify-center">
       <div className="text-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
-        <p className="text-gray-600 dark:text-gray-400">Loading...</p>
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-500 mx-auto mb-4"></div>
+        <p className="text-slate-600 dark:text-slate-400">Loading...</p>
       </div>
     </div>;
   }
 
   if (status !== 'authenticated') {
-    return <div className="min-h-screen bg-gray-100 dark:bg-gray-900 flex items-center justify-center">
+    return <div className="min-h-screen bg-hero flex items-center justify-center">
       <div className="text-center">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">Admin Access Required</h1>
-        <Link href="/auth/signin" className="text-blue-600 dark:text-blue-400 hover:underline">
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-white mb-4">Admin Access Required</h1>
+        <Link href="/auth/signin" className="text-primary-600 dark:text-primary-400 hover:underline">
           Please sign in to access the admin dashboard
         </Link>
       </div>
@@ -304,49 +304,47 @@ export default function AdminDashboard() {
 
   return (
     <>
-      <div className="min-h-screen bg-gray-100 dark:bg-gray-900 p-2 sm:p-4">
+      <div className="min-h-screen bg-hero px-4 pt-4 pb-24 sm:px-6 sm:pt-6 md:pb-8">
         <div className="max-w-7xl mx-auto">
           {/* Header */}
-          <div className="text-center sm:text-left mb-6 sm:mb-8">
-            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white">Maintenance</h1>
-            <p className="text-sm sm:text-base text-gray-600 dark:text-gray-400 mt-1">Inspect and repair shared library metadata</p>
+          <div className="mb-5">
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">Maintenance</h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">Inspect and repair shared library metadata</p>
           </div>
 
-        {/* Navigation Tabs */}
-        <div className="flex flex-wrap justify-center sm:justify-start border-b border-gray-200 dark:border-gray-700 mb-6">
+        {/* Section chips */}
+        <div className="flex flex-wrap gap-2 mb-6" role="tablist" aria-label="Maintenance sections">
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'games'}
             onClick={() => setActiveTab('games')}
-            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-              activeTab === 'games' 
-                ? 'border-blue-500 text-blue-600 dark:text-blue-400' 
-                : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
-            }`}
+            className={`chip ${activeTab === 'games' ? 'chip-active' : ''}`}
           >
-            🎮 Games
+            Games
           </button>
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'settings'}
             onClick={() => setActiveTab('settings')}
-            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-              activeTab === 'settings'
-                ? 'border-blue-500 text-blue-600 dark:text-blue-400'
-                : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
-            }`}
+            className={`chip ${activeTab === 'settings' ? 'chip-active' : ''}`}
           >
-            ⚙️ Settings
+            Settings
           </button>
         </div>
 
         {/* Content */}
         {error && (
-          <div className="mb-6 p-4 bg-red-100 dark:bg-red-900 border border-red-400 dark:border-red-600 text-red-700 dark:text-red-300 rounded">
+          <div className="mb-6 p-4 bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 rounded-xl text-sm">
             {error}
           </div>
         )}
 
         {loading && (
           <div className="text-center py-8">
-            <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-            <p className="mt-2 text-gray-600 dark:text-gray-400">Loading admin data...</p>
+            <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500"></div>
+            <p className="mt-2 text-slate-600 dark:text-slate-400">Loading admin data...</p>
           </div>
         )}
 
@@ -357,40 +355,40 @@ export default function AdminDashboard() {
               <div className="space-y-6">
                 {/* Stats Grid */}
                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-                  <div className="bg-white dark:bg-gray-800 p-4 rounded-lg shadow">
+                  <div className="game-card p-4">
                     <div className="text-2xl font-bold text-blue-600 dark:text-blue-400">{stats.totalUsers}</div>
-                    <div className="text-sm text-gray-600 dark:text-gray-400">Total Users</div>
+                    <div className="text-sm text-slate-600 dark:text-slate-400">Total Users</div>
                   </div>
-                  <div className="bg-white dark:bg-gray-800 p-4 rounded-lg shadow">
+                  <div className="game-card p-4">
                     <div className="text-2xl font-bold text-green-600 dark:text-green-400">{stats.activeUsers}</div>
-                    <div className="text-sm text-gray-600 dark:text-gray-400">Active Users</div>
+                    <div className="text-sm text-slate-600 dark:text-slate-400">Active Users</div>
                   </div>
-                  <div className="bg-white dark:bg-gray-800 p-4 rounded-lg shadow">
+                  <div className="game-card p-4">
                     <div className="text-2xl font-bold text-purple-600 dark:text-purple-400">{stats.totalTrackedGames}</div>
-                    <div className="text-sm text-gray-600 dark:text-gray-400">Tracked Games</div>
+                    <div className="text-sm text-slate-600 dark:text-slate-400">Tracked Games</div>
                   </div>
-                  <div className="bg-white dark:bg-gray-800 p-4 rounded-lg shadow">
+                  <div className="game-card p-4">
                     <div className="text-2xl font-bold text-orange-600 dark:text-orange-400">{stats.totalUpdates}</div>
-                    <div className="text-sm text-gray-600 dark:text-gray-400">Total Updates</div>
+                    <div className="text-sm text-slate-600 dark:text-slate-400">Total Updates</div>
                   </div>
-                  <div className="bg-white dark:bg-gray-800 p-4 rounded-lg shadow">
+                  <div className="game-card p-4">
                     <div className="text-2xl font-bold text-indigo-600 dark:text-indigo-400">{stats.newUsersThisWeek}</div>
-                    <div className="text-sm text-gray-600 dark:text-gray-400">New This Week</div>
+                    <div className="text-sm text-slate-600 dark:text-slate-400">New This Week</div>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   {/* Recent Users */}
-                  <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                    <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Recent Users</h3>
+                  <div className="game-card p-6">
+                    <h3 className="text-lg font-semibold text-slate-900 dark:text-white mb-4">Recent Users</h3>
                     <div className="space-y-3">
                       {recentUsers.map((user) => (
-                        <div key={user.id} className="flex items-center justify-between py-2 border-b border-gray-200 dark:border-gray-700 last:border-b-0">
+                        <div key={user.id} className="flex items-center justify-between py-2 border-b border-slate-200 dark:border-slate-700 last:border-b-0">
                           <div>
-                            <div className="font-medium text-gray-900 dark:text-white">{user.name}</div>
-                            <div className="text-sm text-gray-500 dark:text-gray-400">{user.email}</div>
+                            <div className="font-medium text-slate-900 dark:text-white">{user.name}</div>
+                            <div className="text-sm text-slate-500 dark:text-slate-400">{user.email}</div>
                           </div>
-                          <div className="text-xs text-gray-500 dark:text-gray-400">
+                          <div className="text-xs text-slate-500 dark:text-slate-400">
                             {new Date(user.createdAt).toLocaleDateString()}
                           </div>
                         </div>
@@ -399,12 +397,12 @@ export default function AdminDashboard() {
                   </div>
 
                   {/* Top Tracked Games */}
-                  <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                    <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Most Tracked Games</h3>
+                  <div className="game-card p-6">
+                    <h3 className="text-lg font-semibold text-slate-900 dark:text-white mb-4">Most Tracked Games</h3>
                     <div className="space-y-3">
                       {topGames.map((game, index) => (
                         <div key={game.title} className="flex items-center gap-3 py-2">
-                          <div className="w-8 h-8 bg-gray-200 dark:bg-gray-600 rounded flex items-center justify-center text-sm font-bold">
+                          <div className="w-8 h-8 bg-slate-200 dark:bg-slate-700 rounded-lg flex items-center justify-center text-sm font-bold">
                             {index + 1}
                           </div>
                           {game.image && (
@@ -417,8 +415,8 @@ export default function AdminDashboard() {
                             />
                           )}
                           <div className="flex-1 min-w-0">
-                            <div className="font-medium text-gray-900 dark:text-white truncate">{game.title}</div>
-                            <div className="text-sm text-gray-500 dark:text-gray-400">{game.source}</div>
+                            <div className="font-medium text-slate-900 dark:text-white truncate">{game.title}</div>
+                            <div className="text-sm text-slate-500 dark:text-slate-400">{game.source}</div>
                           </div>
                           <div className="text-sm font-medium text-blue-600 dark:text-blue-400">
                             {game.trackingCount} users
@@ -435,10 +433,10 @@ export default function AdminDashboard() {
             {activeTab === 'users' && (
               <div className="space-y-6">
                 {/* Create User Form */}
-                <div className="bg-white dark:bg-gray-800 rounded-lg shadow overflow-hidden">
-                  <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-                    <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Create New User</h3>
-                    <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">Add a new user account (public registration is disabled)</p>
+                <div className="game-card overflow-hidden">
+                  <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-700">
+                    <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Create New User</h3>
+                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">Add a new user account (public registration is disabled)</p>
                   </div>
                   <form onSubmit={async (e) => {
                     e.preventDefault();
@@ -474,42 +472,42 @@ export default function AdminDashboard() {
                   }} className="p-6">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                           Full Name *
                         </label>
                         <input
                           type="text"
                           name="name"
                           required
-                          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
+                          className="input-glass w-full min-h-[44px] px-3 py-2 text-sm text-slate-900 dark:text-white"
                           placeholder="John Doe"
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                           Email *
                         </label>
                         <input
                           type="email"
                           name="email"
                           required
-                          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
+                          className="input-glass w-full min-h-[44px] px-3 py-2 text-sm text-slate-900 dark:text-white"
                           placeholder="john@example.com"
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                           Username (optional)
                         </label>
                         <input
                           type="text"
                           name="username"
-                          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
+                          className="input-glass w-full min-h-[44px] px-3 py-2 text-sm text-slate-900 dark:text-white"
                           placeholder="johndoe"
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                           Password *
                         </label>
                         <input
@@ -517,19 +515,19 @@ export default function AdminDashboard() {
                           name="password"
                           required
                           minLength={6}
-                          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
+                          className="input-glass w-full min-h-[44px] px-3 py-2 text-sm text-slate-900 dark:text-white"
                           placeholder="Minimum 6 characters"
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                           Role
                         </label>
                         <div className="flex gap-1.5">
                           {[['user', 'User'], ['admin', 'Admin']].map(([val, label]) => (
                             <label
                               key={val}
-                              className={`flex-1 text-center px-3 py-2 text-sm font-medium rounded-full border cursor-pointer transition-all duration-150 has-[:checked]:bg-blue-600 has-[:checked]:text-white has-[:checked]:border-blue-600 bg-white dark:bg-gray-700 text-gray-600 dark:text-gray-300 border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-600`}
+                              className="chip flex-1 justify-center cursor-pointer has-[:checked]:bg-primary-500 has-[:checked]:text-white has-[:checked]:border-primary-500"
                             >
                               <input type="radio" name="role" value={val} defaultChecked={val === 'user'} className="sr-only" />
                               {label}
@@ -540,7 +538,7 @@ export default function AdminDashboard() {
                       <div className="flex items-end">
                         <button
                           type="submit"
-                          className="w-full px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors text-sm font-medium"
+                          className="btn-primary w-full min-h-[44px] text-sm"
                         >
                           Create User
                         </button>
@@ -550,33 +548,33 @@ export default function AdminDashboard() {
                 </div>
 
                 {/* Users List */}
-                <div className="bg-white dark:bg-gray-800 rounded-lg shadow overflow-hidden">
-                  <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-                    <h3 className="text-lg font-semibold text-gray-900 dark:text-white">User Management</h3>
+                <div className="game-card overflow-hidden">
+                  <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-700">
+                    <h3 className="text-lg font-semibold text-slate-900 dark:text-white">User Management</h3>
                   </div>
                 <div className="overflow-x-auto">
-                  <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                    <thead className="bg-gray-50 dark:bg-gray-700">
+                  <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                    <thead className="bg-slate-50 dark:bg-slate-900/40">
                       <tr>
-                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">User</th>
-                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Tracked Games</th>
-                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Joined</th>
-                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Actions</th>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300 uppercase tracking-wider">User</th>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300 uppercase tracking-wider">Tracked Games</th>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300 uppercase tracking-wider">Joined</th>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300 uppercase tracking-wider">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-700/70">
                       {users.map((user) => (
                         <tr key={user._id}>
                           <td className="px-6 py-4 whitespace-nowrap">
                             <div>
-                              <div className="text-sm font-medium text-gray-900 dark:text-white">{user.name}</div>
-                              <div className="text-sm text-gray-500 dark:text-gray-400">{user.email}</div>
+                              <div className="text-sm font-medium text-slate-900 dark:text-white">{user.name}</div>
+                              <div className="text-sm text-slate-500 dark:text-slate-400">{user.email}</div>
                             </div>
                           </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white">
+                          <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-900 dark:text-white">
                             {user.trackedGamesCount}
                           </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
+                          <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-500 dark:text-slate-400">
                             {new Date(user.createdAt).toLocaleDateString()}
                           </td>
                           <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
@@ -600,11 +598,11 @@ export default function AdminDashboard() {
             {activeTab === 'games' && (
               <div className="space-y-6">
                 {/* Filters */}
-                <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                  <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Filter Games</h3>
+                <div className="game-card p-6">
+                  <h3 className="text-lg font-semibold text-slate-900 dark:text-white mb-4">Filter Games</h3>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                         Search
                       </label>
                       <input
@@ -612,23 +610,22 @@ export default function AdminDashboard() {
                         placeholder="Search by title..."
                         value={gamesFilter.search}
                         onChange={(e) => handleGamesFilterChange('search', e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
+                        className="input-glass w-full min-h-[44px] px-3 py-2 text-sm text-slate-900 dark:text-white"
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                         Source
                       </label>
                       <div className="flex flex-wrap gap-1.5">
                         {[['', 'All'], ['SkidrowReloaded', 'Skidrow'], ['FreeGOGPCGames', 'FreeGOG'], ['SteamRip', 'SteamRip'], ['ReloadedSteam', 'Reloaded'], ['SteamUnderground', 'Underground'], ['DODI-Repacks', 'DODI']].map(([val, label]) => (
                           <button
+                            type="button"
                             key={val}
                             onClick={() => handleGamesFilterChange('source', val)}
-                            className={`px-2.5 py-1 text-xs font-medium rounded-full border transition-all duration-150 ${
+                            className={`chip ${
                               gamesFilter.source === val
-                                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                                : 'bg-white dark:bg-gray-700 text-gray-600 dark:text-gray-300 border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-600'
-                            }`}
+                                ? 'chip-active' : ''}`}
                           >
                             {label}
                           </button>
@@ -636,19 +633,18 @@ export default function AdminDashboard() {
                       </div>
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                         Steam Verification
                       </label>
                       <div className="flex gap-1.5">
                         {[['', 'All'], ['true', 'Verified'], ['false', 'Unverified']].map(([val, label]) => (
                           <button
+                            type="button"
                             key={val}
                             onClick={() => handleGamesFilterChange('steamVerified', val)}
-                            className={`px-2.5 py-1 text-xs font-medium rounded-full border transition-all duration-150 ${
+                            className={`chip ${
                               gamesFilter.steamVerified === val
-                                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                                : 'bg-white dark:bg-gray-700 text-gray-600 dark:text-gray-300 border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-600'
-                            }`}
+                                ? 'chip-active' : ''}`}
                           >
                             {label}
                           </button>
@@ -659,31 +655,31 @@ export default function AdminDashboard() {
                 </div>
 
                 {/* Games Table */}
-                <div className="bg-white dark:bg-gray-800 rounded-lg shadow overflow-hidden">
-                  <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
+                <div className="game-card overflow-hidden">
+                  <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-700">
                     <div className="flex justify-between items-center">
-                      <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
+                      <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
                         Tracked Games ({gamesPagination.totalGames})
                       </h3>
                     </div>
                   </div>
                   <div className="overflow-x-auto">
-                    <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                      <thead className="bg-gray-50 dark:bg-gray-700">
+                    <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                      <thead className="bg-slate-50 dark:bg-slate-900/40">
                         <tr>
-                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Game</th>
-                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">User</th>
-                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Source</th>
-                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Steam</th>
-                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Version Info</th>
-                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Updates</th>
-                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Added</th>
-                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Actions</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300 uppercase tracking-wider">Game</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300 uppercase tracking-wider">User</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300 uppercase tracking-wider">Source</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300 uppercase tracking-wider">Steam</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300 uppercase tracking-wider">Version Info</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300 uppercase tracking-wider">Updates</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300 uppercase tracking-wider">Added</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300 uppercase tracking-wider">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-700/70">
                         {trackedGames.map((game) => (
-                          <tr key={game._id} className="group hover:bg-gray-50 dark:hover:bg-gray-700">
+                          <tr key={game._id} className="group hover:bg-slate-50 dark:hover:bg-slate-700/30 transition-colors">
                             <td className="px-6 py-4">
                               <div className="flex items-center gap-3">
                                 {game.image && (
@@ -692,7 +688,7 @@ export default function AdminDashboard() {
                                     alt={game.title}
                                     width={40}
                                     height={40}
-                                    className="w-10 h-10 object-cover rounded"
+                                    className="w-10 h-10 object-cover rounded-lg"
                                   />
                                 )}
                                 <div className="min-w-0 flex-1">
@@ -703,7 +699,7 @@ export default function AdminDashboard() {
                                           type="text"
                                           value={editingTitle}
                                           onChange={(e) => setEditingTitle(e.target.value)}
-                                          className="flex-1 text-sm px-2 py-1 border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                                          className="input-glass flex-1 min-h-[36px] text-sm px-2 py-1 text-slate-900 dark:text-white"
                                           onKeyDown={(e) => {
                                             if (e.key === 'Enter') {
                                               saveEditedTitle(game._id);
@@ -717,6 +713,7 @@ export default function AdminDashboard() {
                                           onClick={() => saveEditedTitle(game._id)}
                                           className="text-green-600 hover:text-green-800 dark:text-green-400 dark:hover:text-green-300"
                                           title="Save"
+                                          aria-label="Save title"
                                         >
                                           ✓
                                         </button>
@@ -724,42 +721,45 @@ export default function AdminDashboard() {
                                           onClick={cancelEditingTitle}
                                           className="text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
                                           title="Cancel"
+                                          aria-label="Cancel editing"
                                         >
                                           ✕
                                         </button>
                                       </div>
-                                      <div className="text-xs text-gray-500 dark:text-gray-400">
+                                      <div className="text-xs text-slate-500 dark:text-slate-400">
                                         Editing: {editingField === 'title' ? 'Clean Title' : 'Original Title'}
                                       </div>
                                     </div>
                                   ) : (
                                     <div className="space-y-1">
                                       <div className="flex items-center gap-2">
-                                        <div className="text-sm font-medium text-gray-900 dark:text-white truncate">
+                                        <div className="text-sm font-medium text-slate-900 dark:text-white truncate">
                                           {game.title}
                                         </div>
                                         <button
                                           onClick={() => startEditingTitle(game._id, game.title, 'title')}
-                                          className="text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 opacity-0 group-hover:opacity-100 transition-opacity"
+                                          className="text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 p-1 rounded-md sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity"
                                           title="Edit clean title"
+                                          aria-label="Edit clean title"
                                         >
-                                          ✏️
+                                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
                                         </button>
-                                        <span className="text-xs text-gray-400">clean</span>
+                                        <span className="text-xs text-slate-400">clean</span>
                                       </div>
                                       {game.originalTitle && game.originalTitle !== game.title && (
                                         <div className="flex items-center gap-2">
-                                          <div className="text-xs text-gray-500 dark:text-gray-400 truncate">
+                                          <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
                                             {game.originalTitle}
                                           </div>
                                           <button
                                             onClick={() => startEditingTitle(game._id, game.originalTitle, 'originalTitle')}
-                                            className="text-purple-600 hover:text-purple-800 dark:text-purple-400 dark:hover:text-purple-300 opacity-0 group-hover:opacity-100 transition-opacity"
+                                            className="text-purple-600 hover:text-purple-800 dark:text-purple-400 dark:hover:text-purple-300 p-1 rounded-md sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity"
                                             title="Edit original title"
+                                            aria-label="Edit original title"
                                           >
-                                            ✏️
+                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
                                           </button>
-                                          <span className="text-xs text-gray-400">original</span>
+                                          <span className="text-xs text-slate-400">original</span>
                                         </div>
                                       )}
                                     </div>
@@ -769,34 +769,34 @@ export default function AdminDashboard() {
                             </td>
                             <td className="px-6 py-4">
                               <div>
-                                <div className="text-sm font-medium text-gray-900 dark:text-white">
+                                <div className="text-sm font-medium text-slate-900 dark:text-white">
                                   {game.user.name}
                                 </div>
-                                <div className="text-xs text-gray-500 dark:text-gray-400">
+                                <div className="text-xs text-slate-500 dark:text-slate-400">
                                   {game.user.email}
                                 </div>
                               </div>
                             </td>
                             <td className="px-6 py-4">
-                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">
+                              <span className="status-pill shadow-none bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">
                                 {game.source}
                               </span>
                             </td>
                             <td className="px-6 py-4">
                               {game.steamVerified ? (
                                 <div className="flex items-center gap-1">
-                                  <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">
-                                    ✅ Verified
+                                  <span className="status-pill shadow-none bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">
+                                    Verified
                                   </span>
                                   {game.steamName && (
-                                    <div className="text-xs text-gray-500 dark:text-gray-400">
+                                    <div className="text-xs text-slate-500 dark:text-slate-400">
                                       {game.steamName}
                                     </div>
                                   )}
                                 </div>
                               ) : (
-                                <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200">
-                                  ❌ Not verified
+                                <span className="status-pill shadow-none bg-slate-100 text-slate-800 dark:bg-slate-900 dark:text-slate-200">
+                                  Not verified
                                 </span>
                               )}
                             </td>
@@ -805,11 +805,11 @@ export default function AdminDashboard() {
                                 {/* Build Number */}
                                 {game.buildNumberVerified && game.currentBuildNumber ? (
                                   <div className="flex items-center gap-1">
-                                    <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">
-                                      🔢 Build #{game.currentBuildNumber}
+                                    <span className="status-pill shadow-none bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">
+                                      Build #{game.currentBuildNumber}
                                     </span>
                                     {game.buildNumberSource && (
-                                      <div className="text-xs text-gray-500 dark:text-gray-400">
+                                      <div className="text-xs text-slate-500 dark:text-slate-400">
                                         via {game.buildNumberSource}
                                       </div>
                                     )}
@@ -819,11 +819,11 @@ export default function AdminDashboard() {
                                 {/* Version Number */}
                                 {game.versionNumberVerified && game.currentVersionNumber ? (
                                   <div className="flex items-center gap-1">
-                                    <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">
-                                      📦 v{game.currentVersionNumber}
+                                    <span className="status-pill shadow-none bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">
+                                      v{game.currentVersionNumber}
                                     </span>
                                     {game.versionNumberSource && (
-                                      <div className="text-xs text-gray-500 dark:text-gray-400">
+                                      <div className="text-xs text-slate-500 dark:text-slate-400">
                                         via {game.versionNumberSource}
                                       </div>
                                     )}
@@ -832,24 +832,24 @@ export default function AdminDashboard() {
                                 
                                 {/* Show placeholder with specific info about what's missing */}
                                 {!game.buildNumberVerified && !game.versionNumberVerified ? (
-                                  <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200">
-                                    ❌ No version or build info
+                                  <span className="status-pill shadow-none bg-slate-100 text-slate-800 dark:bg-slate-900 dark:text-slate-200">
+                                    No version or build info
                                   </span>
                                 ) : !game.buildNumberVerified ? (
-                                  <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200">
-                                    ⚠️ Missing build number
+                                  <span className="status-pill shadow-none bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200">
+                                    Missing build number
                                   </span>
                                 ) : !game.versionNumberVerified ? (
-                                  <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200">
-                                    ⚠️ Missing version number
+                                  <span className="status-pill shadow-none bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200">
+                                    Missing version number
                                   </span>
                                 ) : null}
                               </div>
                             </td>
-                            <td className="px-6 py-4 text-sm text-gray-900 dark:text-white">
+                            <td className="px-6 py-4 text-sm text-slate-900 dark:text-white">
                               {game.updateHistoryCount}
                             </td>
-                            <td className="px-6 py-4 text-xs text-gray-500 dark:text-gray-400">
+                            <td className="px-6 py-4 text-xs text-slate-500 dark:text-slate-400">
                               {new Date(game.dateAdded).toLocaleDateString()}
                             </td>
                             <td className="px-6 py-4 text-sm font-medium">
@@ -868,23 +868,23 @@ export default function AdminDashboard() {
 
                   {/* Pagination */}
                   {gamesPagination.totalPages > 1 && (
-                    <div className="px-6 py-4 border-t border-gray-200 dark:border-gray-700">
+                    <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-700">
                       <div className="flex justify-between items-center">
-                        <div className="text-sm text-gray-700 dark:text-gray-300">
+                        <div className="text-sm text-slate-700 dark:text-slate-300">
                           Page {gamesPagination.currentPage} of {gamesPagination.totalPages}
                         </div>
                         <div className="flex gap-2">
                           <button
                             onClick={() => loadTrackedGames(gamesPagination.currentPage - 1)}
                             disabled={!gamesPagination.hasPreviousPage}
-                            className="px-3 py-1 text-sm bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-300 rounded disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-300 dark:hover:bg-gray-500"
+                            className="btn-glass !py-2 !px-4 min-h-[40px] text-sm disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             Previous
                           </button>
                           <button
                             onClick={() => loadTrackedGames(gamesPagination.currentPage + 1)}
                             disabled={!gamesPagination.hasNextPage}
-                            className="px-3 py-1 text-sm bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-300 rounded disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-300 dark:hover:bg-gray-500"
+                            className="btn-glass !py-2 !px-4 min-h-[40px] text-sm disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             Next
                           </button>
@@ -898,7 +898,9 @@ export default function AdminDashboard() {
 
             {/* Settings Tab */}
             {activeTab === 'settings' && (
-              <TrustedPostersSettings />
+              <div className="game-card p-4 sm:p-6">
+                <TrustedPostersSettings />
+              </div>
             )}
           </>
         )}
