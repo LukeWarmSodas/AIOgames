@@ -1149,8 +1149,23 @@ function DashboardInner() {
                 </p>
               </div>
             ) : displayGames.length === 0 ? (
-              <div className="col-span-full text-center py-8 text-gray-500 dark:text-gray-400">
-                {error ? 'Failed to load games' : 'No games found'}
+              <div className="col-span-full flex flex-col items-center gap-3 py-8 text-center text-gray-500 dark:text-gray-400">
+                <p>{error ? 'Failed to load games' : 'No games found'}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (searchQuery.trim()) {
+                      searchGames();
+                    } else {
+                      clearHomeFeedCache();
+                      loadRecentGames(true);
+                    }
+                  }}
+                  disabled={loading}
+                  className="btn-glass min-h-[44px] text-sm disabled:opacity-50"
+                >
+                  Refresh
+                </button>
               </div>
             ) : (
               displayGames
