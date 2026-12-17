@@ -479,24 +479,37 @@ export default function AppIdDetailPage() {
     };
   }, [game?.isTracked, game?.steamAppId, game?.steamVerified, game?.gogVerified, game?.gogProductId]);
 
+  const installedVersion = formatVersion(game?.currentVersionNumber, game?.currentBuildNumber);
+  const latestVersion = formatVersion(
+    steamLatest.version || gogLatest.version,
+    steamLatest.build || gogLatest.buildId,
+  );
+  const installedBuild = game?.currentVersionNumber && game?.currentBuildNumber ? `Build ${game.currentBuildNumber}` : '';
+  const latestBuildId = steamLatest.build || gogLatest.buildId;
+  const latestBuild = (steamLatest.version || gogLatest.version) && latestBuildId ? `Build ${latestBuildId}` : '';
+  const latestFound = game?.updateHistory?.find(item => item.dateFound)?.dateFound;
+  const latestSourceName = steamLatest.version || steamLatest.build ? 'Steam' : gogLatest.version || gogLatest.buildId ? 'GOG' : '';
+  const displayName = game ? (game.steamVerified && game.steamName ? game.steamName : game.name) : '';
+
   return (
     <div className="min-h-screen">
-      <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-        <div className="mb-6 flex items-center justify-between gap-4">
+      <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 lg:px-8">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <Link
             href="/tracking"
-            className="btn-glass !py-2 !px-3 !text-sm"
+            className="inline-flex min-h-[44px] items-center gap-1 text-sm font-semibold text-primary-600 dark:text-primary-300 hover:text-primary-700 dark:hover:text-primary-200"
           >
-            Back to Tracking
+            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+            Library
           </Link>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {game?.gameLink && (
               <a
                 href={game.gameLink}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn-primary !py-2 !px-3 !text-sm inline-flex items-center gap-1.5"
+                className="btn-glass !py-2 !px-3 !text-sm inline-flex items-center gap-1.5"
               >
                 <ExternalLinkIcon className="w-3.5 h-3.5" /> Open Source Page
               </a>
@@ -506,7 +519,7 @@ export default function AppIdDetailPage() {
                 type="button"
                 onClick={handleTrackGame}
                 disabled={trackingLoading || untrackingLoading}
-                className="btn-success !py-2 !px-3 !text-sm inline-flex items-center disabled:opacity-60 disabled:cursor-not-allowed"
+                className="btn-primary !py-2 !px-3 !text-sm inline-flex items-center disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {trackingLoading ? 'Tracking...' : 'Track Game'}
               </button>
@@ -517,7 +530,7 @@ export default function AppIdDetailPage() {
                 type="button"
                 onClick={handleUntrackGame}
                 disabled={untrackingLoading || trackingLoading}
-                className="inline-flex items-center rounded-lg bg-gradient-to-r from-red-500 to-red-600 hover:from-red-600 hover:to-red-700 px-3 py-2 text-sm font-medium text-white shadow-lg hover:shadow-xl transition-all duration-200 hover:scale-105 disabled:opacity-60 disabled:cursor-not-allowed"
+                className="inline-flex items-center rounded-xl border border-red-500/40 bg-transparent px-3 py-2 text-sm font-semibold text-red-600 dark:text-red-300 hover:bg-red-500/10 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {untrackingLoading ? 'Removing...' : 'Untrack'}
               </button>
@@ -526,112 +539,332 @@ export default function AppIdDetailPage() {
         </div>
 
         {trackingError && (
-          <div className="mb-4 rounded-lg border border-red-200/50 dark:border-red-500/40 bg-red-100/80 dark:bg-red-500/10 backdrop-blur-sm p-4 text-sm text-red-700 dark:text-red-200">
+          <div className="mb-4 rounded-xl border border-red-200 dark:border-red-500/40 bg-red-50 dark:bg-red-500/10 p-4 text-sm text-red-700 dark:text-red-200">
             {trackingError}
           </div>
         )}
 
         {loading && (
-          <div className="card-gradient backdrop-blur-sm border border-white/20 dark:border-white/10 rounded-xl p-8 text-center text-slate-600 dark:text-slate-300">
-            Loading AppID data...
+          <div className="game-card p-8 text-center text-slate-600 dark:text-slate-300">
+            Loading game details...
           </div>
         )}
 
         {!loading && error && (
-          <div className="card-gradient backdrop-blur-sm border border-red-200/50 dark:border-red-500/40 rounded-xl p-6 text-red-700 dark:text-red-200">
+          <div className="game-card !border-red-300 dark:!border-red-500/40 p-6 text-red-700 dark:text-red-200">
             {error}
           </div>
         )}
 
         {!loading && !error && game && (
-          <div className="space-y-6">
-            <section className="overflow-hidden card-gradient backdrop-blur-sm border border-white/20 dark:border-white/10 rounded-xl shadow-lg">
-              <div className="flex flex-col sm:flex-row gap-4 p-6">
-                {/* Header image — top-left corner */}
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+            {/* Main column */}
+            <div className="flex flex-col gap-5 min-w-0">
+              {/* Hero */}
+              <section className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-800 min-h-[170px] sm:min-h-[220px] flex flex-col justify-end">
                 {game.header_image && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={game.header_image}
-                    alt={game.name}
-                    className="shrink-0 w-full sm:w-56 lg:w-72 h-auto max-h-32 rounded-lg object-cover"
+                    alt=""
+                    aria-hidden="true"
+                    className="absolute inset-0 h-full w-full object-cover"
                   />
                 )}
-
-                <div className="flex-1 space-y-4 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="text-2xl font-bold tracking-tight sm:text-3xl text-gradient">{game.name}</h1>
-                    <span className="status-badge bg-slate-100/80 text-slate-700 border border-slate-200/50 dark:bg-slate-800/50 dark:text-slate-300 dark:border-slate-600/50">AppID {game.appid}</span>
-                    {game.isTracked && (
-                      <span className="status-badge status-online">Tracked</span>
-                    )}
-                    {game.steamVerified && (
-                      <span className="status-badge bg-primary-100/80 text-primary-800 border border-primary-200/50 dark:bg-primary-900/30 dark:text-primary-300 dark:border-primary-700/50">Steam Verified</span>
-                    )}
-                    {game.hasNewUpdate && (
-                      <span className="status-badge bg-red-100/80 text-red-800 border border-red-200/50 dark:bg-red-900/30 dark:text-red-300 dark:border-red-700/50">Update Pending</span>
-                    )}
-                  </div>
-
-                  {summary && <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">{summary}</p>}
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="rounded-lg bg-white/50 dark:bg-slate-800/50 backdrop-blur-sm border border-white/30 dark:border-white/10 p-3">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">Developers</div>
-                      <div className="mt-1 text-sm text-slate-800 dark:text-slate-100">{developerText}</div>
-                    </div>
-                    <div className="rounded-lg bg-white/50 dark:bg-slate-800/50 backdrop-blur-sm border border-white/30 dark:border-white/10 p-3">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">Publishers</div>
-                      <div className="mt-1 text-sm text-slate-800 dark:text-slate-100">{publisherText}</div>
-                    </div>
-                    <div className="rounded-lg bg-white/50 dark:bg-slate-800/50 backdrop-blur-sm border border-white/30 dark:border-white/10 p-3">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">Genres</div>
-                      <div className="mt-1 text-sm text-slate-800 dark:text-slate-100">{genreText}</div>
-                    </div>
-                    <div className="rounded-lg bg-white/50 dark:bg-slate-800/50 backdrop-blur-sm border border-white/30 dark:border-white/10 p-3">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">Release Date</div>
-                      <div className="mt-1 text-sm text-slate-800 dark:text-slate-100">{game.release_date?.date || 'Unknown'}</div>
-                    </div>
-                    <div className="rounded-lg bg-white/50 dark:bg-slate-800/50 backdrop-blur-sm border border-white/30 dark:border-white/10 p-3">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">DRM</div>
-                      <div className="mt-1 text-sm text-slate-800 dark:text-slate-100" dangerouslySetInnerHTML={{ __html: (game.drm_notice || 'None listed').replace(/<(?!br\s*\/?>)[^>]+>/gi, '') }} />
-                    </div>
-                  </div>
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/50 to-transparent" />
+                <div className="relative p-4 sm:p-6 flex flex-col gap-1">
+                  <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">{displayName}</h1>
+                  <p className="text-sm text-slate-200">
+                    {game.isTracked && game.dateAdded ? `Tracked since ${new Date(game.dateAdded).toLocaleDateString()} · ` : ''}AppID {game.appid}
+                  </p>
                 </div>
+              </section>
+
+              {/* Badges */}
+              <div className="flex flex-wrap gap-2">
+                {game.steamVerified && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-success-600/40 bg-success-50 dark:bg-success-900/30 px-3 py-1 text-xs font-semibold text-success-700 dark:text-success-300">
+                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+                    Steam verified
+                  </span>
+                )}
+                {game.gogVerified && game.gogProductId !== -1 && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-success-600/40 bg-success-50 dark:bg-success-900/30 px-3 py-1 text-xs font-semibold text-success-700 dark:text-success-300">
+                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+                    GOG verified
+                  </span>
+                )}
+                {game.isTracked && (
+                  <span className="rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300">Tracked</span>
+                )}
+                {game.buildNumberVerified && (
+                  <span className="rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300">Build tracking on</span>
+                )}
               </div>
 
-              {/* Screenshot carousel */}
-              {game.screenshots && game.screenshots.length > 0 && (
-                <div className="px-6 pb-6">
+              {/* Big status box */}
+              {game.isTracked && game.trackedGameId && (
+                <section
+                  className={`rounded-2xl border p-4 sm:p-5 flex flex-col gap-4 bg-white dark:bg-slate-800 ${
+                    game.hasNewUpdate ? 'border-warning-500/70' : 'border-success-600/50'
+                  }`}
+                  aria-label="Update status"
+                >
+                  <div className={`flex items-center gap-2 text-base font-bold ${game.hasNewUpdate ? 'text-warning-600 dark:text-warning-300' : 'text-success-700 dark:text-success-300'}`}>
+                    <span aria-hidden="true" className={`h-2.5 w-2.5 rounded-full ${game.hasNewUpdate ? 'bg-warning-400' : 'bg-success-500'}`} />
+                    {game.hasNewUpdate ? 'Update available' : 'Up to date'}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">Installed</span>
+                      <span className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-slate-100 truncate">{installedVersion || 'Unknown'}</span>
+                      {installedBuild && <span className="text-xs text-slate-500 dark:text-slate-400">{installedBuild}</span>}
+                    </div>
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">Latest</span>
+                      <span className={`text-xl sm:text-2xl font-extrabold truncate ${game.hasNewUpdate ? 'text-warning-600 dark:text-warning-300' : 'text-slate-900 dark:text-slate-100'}`}>
+                        {latestVersion || installedVersion || 'Unknown'}
+                      </span>
+                      {latestBuild && <span className="text-xs text-slate-500 dark:text-slate-400">{latestBuild}</span>}
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {game.hasNewUpdate && latestFound
+                      ? `Found ${new Date(latestFound).toLocaleString()}${latestSourceName ? ` from ${latestSourceName} data` : ''}.`
+                      : game.lastChecked
+                        ? `Last checked ${new Date(game.lastChecked).toLocaleString()}.`
+                        : 'Not checked yet.'}
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSingleGameUpdate}
+                      disabled={checkingUpdates}
+                      className="btn-primary flex-1 min-h-[44px] disabled:opacity-60 disabled:cursor-not-allowed"
+                    >
+                      {checkingUpdates ? 'Checking...' : 'Check now'}
+                    </button>
+                    <GameDownloadLinks gameId={game.trackedGameId} className="w-44" />
+                  </div>
+                </section>
+              )}
+
+              {/* Version history */}
+              <section className="game-card p-4 sm:p-5">
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Version history</h2>
+                <div className="mt-3 flex flex-col">
+                  {!game.updateHistory?.length && (
+                    <p className="text-sm text-slate-500 dark:text-slate-400">No history yet.</p>
+                  )}
+                  {game.updateHistory?.slice(0, 10).map((item, idx) => {
+                    const isTop = idx === 0;
+                    const tag = item.isLatest || isTop
+                      ? (game.hasNewUpdate ? 'Latest' : 'Latest · installed')
+                      : '';
+                    return (
+                      <div key={`${item.version || 'v'}-${idx}`} className="flex gap-3">
+                        <div className="flex flex-col items-center pt-1.5">
+                          <span
+                            aria-hidden="true"
+                            className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                              isTop ? (game.hasNewUpdate ? 'bg-warning-400' : 'bg-success-500') : 'bg-slate-400 dark:bg-slate-600'
+                            }`}
+                          />
+                          {idx < Math.min(game.updateHistory?.length ?? 0, 10) - 1 && (
+                            <span aria-hidden="true" className="w-px flex-1 bg-slate-200 dark:bg-slate-700 mt-1" />
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0 pb-4 flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">{item.version || 'Unknown version'}</p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                              {item.dateFound ? new Date(item.dateFound).toLocaleDateString() : 'Unknown date'}
+                              {tag && <span className={isTop && game.hasNewUpdate ? ' text-warning-600 dark:text-warning-300' : ' text-success-700 dark:text-success-300'}>{` · ${tag}`}</span>}
+                            </p>
+                          </div>
+                          {item.gameLink && (
+                            <a
+                              href={item.gameLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-xs text-slate-600 dark:text-slate-300 hover:border-primary-300 dark:hover:border-primary-500/40"
+                            >
+                              Open Source
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* About */}
+              <section className="game-card p-4 sm:p-5 flex flex-col gap-4">
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">About</h2>
+                {summary && <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">{summary}</p>}
+                <dl className="grid gap-3 grid-cols-2 sm:grid-cols-3">
+                  <div className="min-w-0">
+                    <dt className="text-xs text-slate-500 dark:text-slate-400">Developers</dt>
+                    <dd className="mt-0.5 text-sm text-slate-800 dark:text-slate-100">{developerText}</dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-xs text-slate-500 dark:text-slate-400">Publishers</dt>
+                    <dd className="mt-0.5 text-sm text-slate-800 dark:text-slate-100">{publisherText}</dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-xs text-slate-500 dark:text-slate-400">Genres</dt>
+                    <dd className="mt-0.5 text-sm text-slate-800 dark:text-slate-100">{genreText}</dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-xs text-slate-500 dark:text-slate-400">Release date</dt>
+                    <dd className="mt-0.5 text-sm text-slate-800 dark:text-slate-100">{game.release_date?.date || 'Unknown'}</dd>
+                  </div>
+                  <div className="min-w-0 col-span-2">
+                    <dt className="text-xs text-slate-500 dark:text-slate-400">DRM</dt>
+                    <dd className="mt-0.5 text-sm text-slate-800 dark:text-slate-100" dangerouslySetInnerHTML={{ __html: (game.drm_notice || 'None listed').replace(/<(?!br\s*\/?>)[^>]+>/gi, '') }} />
+                  </div>
+                </dl>
+                {game.screenshots && game.screenshots.length > 0 && (
                   <SteamScreenshotCarousel
                     screenshots={game.screenshots}
                     movies={game.movies}
                     gameName={game.name}
                   />
-                </div>
-              )}
-            </section>
-
-            {game.isTracked && game.trackedGameId && (
-              <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+                )}
+              </section>
+              <section className="game-card p-4 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-300">Tracking Management</h2>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleSingleGameUpdate}
-                      disabled={checkingUpdates}
-                      className="inline-flex items-center rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-100 hover:bg-slate-700 disabled:opacity-60"
-                    >
-                      {checkingUpdates ? 'Checking...' : 'Check Updates'}
-                    </button>
-                    <GameDownloadLinks gameId={game.trackedGameId} className="w-44" />
-                  </div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Results</h2>
+                  <span className="rounded-lg bg-slate-100 dark:bg-slate-900/60 px-2 py-1 text-xs text-slate-600 dark:text-slate-300">
+                    Query: {resultsQuery || game.name}
+                  </span>
                 </div>
 
-                <div className="mt-4 space-y-3">
-                  <div className="rounded-md border border-slate-700/60 bg-slate-800/50 px-4 py-3">
-                    <p className="text-xs font-medium uppercase tracking-wide text-slate-400 mb-1">Currently Tracked</p>
-                    <p className="text-sm font-semibold text-slate-100 truncate">{game.originalTitle || game.title || game.name}</p>
+                <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+                  Live source-post results for this game.
+                </p>
+
+                {markLatestError && (
+                  <div className="mt-3 rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-200">
+                    {markLatestError}
+                  </div>
+                )}
+                {markLatestSuccess && (
+                  <div className="mt-3 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-200">
+                    {markLatestSuccess}
+                  </div>
+                )}
+
+                {resultsLoading && (
+                  <div className="mt-4 rounded-xl border border-slate-200 dark:border-slate-700/70 bg-slate-50 dark:bg-slate-900/50 p-4 text-sm text-slate-300">
+                    Loading source results...
+                  </div>
+                )}
+
+                {!resultsLoading && resultsError && (
+                  <div className="mt-4 rounded-md border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-200">
+                    {resultsError}
+                  </div>
+                )}
+
+                {!resultsLoading && !resultsError && gameResults.length === 0 && (
+                  <div className="mt-4 rounded-xl border border-slate-200 dark:border-slate-700/70 bg-slate-50 dark:bg-slate-900/50 p-4 text-sm text-slate-400">
+                    No source posts found for this title.
+                  </div>
+                )}
+
+                {!resultsLoading && !resultsError && gameResults.length > 0 && (
+                  <div className="mt-4 space-y-3">
+                    {gameResults.map((result) => (
+                      <div key={result.id} className="rounded-xl border border-slate-200 dark:border-slate-700/70 bg-slate-50 dark:bg-slate-900/50 p-3">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start gap-3">
+                              {result.image && (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={result.image}
+                                  alt={result.originalTitle || result.title}
+                                  className="h-20 w-14 shrink-0 rounded object-cover"
+                                />
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="mb-2 flex flex-wrap items-center gap-2">
+                                  <span className="rounded-full bg-slate-200 dark:bg-slate-800 px-2 py-0.5 text-xs text-slate-600 dark:text-slate-300">{result.source || 'Unknown source'}</span>
+                                  <span className="rounded-full bg-slate-200 dark:bg-slate-800 px-2 py-0.5 text-xs text-slate-600 dark:text-slate-300">{result.siteType || 'unknown'}</span>
+                                </div>
+                                <h3 className="line-clamp-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                                  {result.originalTitle || result.title}
+                                </h3>
+                                <p className="mt-1 text-xs text-slate-400">
+                                  {result.date ? new Date(result.date).toLocaleString() : 'Unknown date'}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex w-full shrink-0 flex-col gap-2 sm:w-44">
+                            {result.link && (
+                              <a
+                                href={result.link}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="block w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-center text-xs text-slate-700 dark:text-slate-100 hover:border-primary-300 dark:hover:border-primary-500/40"
+                              >
+                                Open Source Post
+                              </a>
+                            )}
+
+                            {result.originalId && result.siteType && (
+                              <GameDownloadLinks
+                                postId={String(result.originalId)}
+                                siteType={result.siteType}
+                                gameTitle={result.originalTitle || result.title}
+                                className="w-full"
+                              />
+                            )}
+
+                            {game.isTracked && game.trackedGameId && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleMarkAsLatest(result)}
+                                  disabled={markingLatest === result.id}
+                                  className="block w-full rounded-lg border border-emerald-600/60 px-3 py-1.5 text-center text-xs text-emerald-300 hover:bg-emerald-900/40 disabled:opacity-60"
+                                >
+                                  {markingLatest === result.id ? 'Saving...' : 'Mark as Latest'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={handleSingleGameUpdate}
+                                  disabled={checkingUpdates}
+                                  className="block w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-center text-xs text-slate-700 dark:text-slate-100 hover:border-primary-300 dark:hover:border-primary-500/40 disabled:opacity-60"
+                                >
+                                  {checkingUpdates ? 'Checking...' : 'Check Updates'}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+
+            {/* Side column: source matching and alerts */}
+            <aside className="flex flex-col gap-5 min-w-0">
+              {game.isTracked && game.trackedGameId && (
+                <section className="game-card p-4 sm:p-5 flex flex-col gap-3">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Sources and alerts</h2>
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-700/70 bg-slate-50 dark:bg-slate-900/50 px-3 py-2.5">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mb-0.5">Currently tracked as</p>
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">{game.originalTitle || game.title || game.name}</p>
                   </div>
 
                   <SteamVerification
@@ -671,166 +904,28 @@ export default function AppIdDetailPage() {
                     onVerified={loadGameByAppId}
                   />
 
-                  <div className="rounded-md border border-slate-800 bg-slate-950/40 p-3">
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-700/70 bg-slate-50 dark:bg-slate-900/50 p-3">
                     <NotificationToggle
                       gameId={game.trackedGameId}
                       currentEnabled={game.notificationsEnabled ?? true}
                       onToggleChanged={loadGameByAppId}
                     />
                   </div>
-                </div>
-              </section>
-            )}
-
-            <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-300">Recent History</h2>
-              <div className="mt-3 space-y-2">
-                {!game.updateHistory?.length && (
-                  <p className="text-sm text-slate-400">No history available.</p>
-                )}
-                {game.updateHistory?.slice(0, 10).map((item, idx) => (
-                  <div key={`${item.version || 'v'}-${idx}`} className="flex items-center justify-between gap-2 rounded-md border border-slate-800 bg-slate-950/40 p-3 text-sm">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium text-slate-100">{item.version || 'Unknown version'}</p>
-                      <p className="text-xs text-slate-400">{item.dateFound ? new Date(item.dateFound).toLocaleString() : 'Unknown date'}</p>
-                    </div>
-                    {item.gameLink && (
-                      <a
-                        href={item.gameLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="shrink-0 rounded border border-slate-700 px-2 py-1 text-xs text-slate-200 hover:bg-slate-800"
-                      >
-                        Open Source
-                      </a>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-300">Results</h2>
-                <span className="rounded bg-slate-800 px-2 py-1 text-xs text-slate-300">
-                  Query: {resultsQuery || game.name}
-                </span>
-              </div>
-
-              <p className="mt-2 text-sm text-slate-400">
-                Live source-post results for this game.
-              </p>
-
-              {markLatestError && (
-                <div className="mt-3 rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-200">
-                  {markLatestError}
-                </div>
-              )}
-              {markLatestSuccess && (
-                <div className="mt-3 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-200">
-                  {markLatestSuccess}
-                </div>
+                </section>
               )}
 
-              {resultsLoading && (
-                <div className="mt-4 rounded-md border border-slate-800 bg-slate-950/40 p-4 text-sm text-slate-300">
-                  Loading source results...
-                </div>
-              )}
-
-              {!resultsLoading && resultsError && (
-                <div className="mt-4 rounded-md border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-200">
-                  {resultsError}
-                </div>
-              )}
-
-              {!resultsLoading && !resultsError && gameResults.length === 0 && (
-                <div className="mt-4 rounded-md border border-slate-800 bg-slate-950/40 p-4 text-sm text-slate-400">
-                  No source posts found for this title.
-                </div>
-              )}
-
-              {!resultsLoading && !resultsError && gameResults.length > 0 && (
-                <div className="mt-4 space-y-3">
-                  {gameResults.map((result) => (
-                    <div key={result.id} className="rounded-md border border-slate-800 bg-slate-950/40 p-3">
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-start gap-3">
-                            {result.image && (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={result.image}
-                                alt={result.originalTitle || result.title}
-                                className="h-20 w-14 shrink-0 rounded object-cover"
-                              />
-                            )}
-                            <div className="min-w-0 flex-1">
-                              <div className="mb-2 flex flex-wrap items-center gap-2">
-                                <span className="rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-300">{result.source || 'Unknown source'}</span>
-                                <span className="rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-300">{result.siteType || 'unknown'}</span>
-                              </div>
-                              <h3 className="line-clamp-2 text-sm font-semibold text-slate-100">
-                                {result.originalTitle || result.title}
-                              </h3>
-                              <p className="mt-1 text-xs text-slate-400">
-                                {result.date ? new Date(result.date).toLocaleString() : 'Unknown date'}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex w-full shrink-0 flex-col gap-2 sm:w-44">
-                          {result.link && (
-                            <a
-                              href={result.link}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="block w-full rounded border border-slate-700 px-3 py-1.5 text-center text-xs text-slate-100 hover:bg-slate-800"
-                            >
-                              Open Source Post
-                            </a>
-                          )}
-
-                          {result.originalId && result.siteType && (
-                            <GameDownloadLinks
-                              postId={String(result.originalId)}
-                              siteType={result.siteType}
-                              gameTitle={result.originalTitle || result.title}
-                              className="w-full"
-                            />
-                          )}
-
-                          {game.isTracked && game.trackedGameId && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleMarkAsLatest(result)}
-                                disabled={markingLatest === result.id}
-                                className="block w-full rounded border border-emerald-700 px-3 py-1.5 text-center text-xs text-emerald-300 hover:bg-emerald-900/40 disabled:opacity-60"
-                              >
-                                {markingLatest === result.id ? 'Saving...' : '✓ Mark as Latest'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={handleSingleGameUpdate}
-                                disabled={checkingUpdates}
-                                className="block w-full rounded border border-slate-700 px-3 py-1.5 text-center text-xs text-slate-100 hover:bg-slate-800 disabled:opacity-60"
-                              >
-                                {checkingUpdates ? 'Checking...' : '🔄 Check Updates'}
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+            </aside>
           </div>
         )}
       </div>
     </div>
   );
+}
+
+/** "1.4.2" -> "v1.4.2", falling back to "Build 18234" when there is no version. */
+function formatVersion(version?: string, build?: string): string {
+  const v = String(version || '').trim();
+  if (v) return /^v/i.test(v) ? v : `v${v}`;
+  const b = String(build || '').trim();
+  return b ? `Build ${b}` : '';
 }
