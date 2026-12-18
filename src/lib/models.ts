@@ -886,6 +886,10 @@ const autoDownloadJobSchema = new mongoose.Schema({
   attemptedUrls: [{
     type: String
   }],
+  // When JD2 started waiting for a captcha, for the captcha fallback timer.
+  captchaSince: {
+    type: Date
+  },
   jdPackageId: {
     type: String,
     default: ''

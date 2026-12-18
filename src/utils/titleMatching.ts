@@ -163,7 +163,7 @@ function comparableTitle(title: string): string {
     .split(' ')
     // A detached possessive ("man s") is noise.
     .filter(word => word && word !== 's'));
-  return words
+  return collapseRepeat(words)
     .map((word, index) => {
       if (NUMBER_WORDS[word]) return NUMBER_WORDS[word];
       // A lone "i" is only a numeral at the end ("Schedule I").
@@ -174,6 +174,16 @@ function comparableTitle(title: string): string {
       return word.length > 3 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word;
     })
     .join(' ');
+}
+
+/** "valheim valheim" → "valheim": library imports can carry the name twice. */
+function collapseRepeat(words: string[]): string[] {
+  const half = words.length / 2;
+  if (words.length >= 2 && Number.isInteger(half)
+      && words.slice(0, half).every((word, index) => word === words[half + index])) {
+    return words.slice(0, half);
+  }
+  return words;
 }
 
 /** "p i" (from "P.I.") → "pi": a run of two or more single letters is one word. */

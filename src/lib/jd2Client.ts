@@ -91,6 +91,21 @@ export async function removeJd2Links(linkIds: string[]): Promise<void> {
   await callJd2('/downloadsV2/removeLinks', linkIds.map(Number), []);
 }
 
+/**
+ * Removes these links from JD2 and deletes their downloaded files. Only for
+ * files the app itself rejected (a hoster that served a .torrent).
+ */
+export async function removeJd2LinksAndFiles(linkIds: string[]): Promise<void> {
+  if (!linkIds.length) return;
+  await callJd2('/downloadsV2/cleanup', linkIds.map(Number), [], 'DELETE_ALL', 'REMOVE_LINKS_AND_DELETE_FILES', 'SELECTED');
+}
+
+/** Takes packages off JD2's download list. The downloaded files stay on disk. */
+export async function removeJd2Packages(packageIds: string[]): Promise<void> {
+  if (!packageIds.length) return;
+  await callJd2('/downloadsV2/removeLinks', [], packageIds.map(Number));
+}
+
 export async function addJd2Links(params: {
   links: string[];
   packageName: string;
