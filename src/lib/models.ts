@@ -848,7 +848,9 @@ const autoDownloadJobSchema = new mongoose.Schema({
   },
   downloader: {
     type: String,
-    enum: ['jd2-api', 'qbittorrent', 'mixed'],
+    // 'jd2-folderwatch' is from older versions; jobs that carry it must still
+    // save, or the library scanner fails to import the game they downloaded.
+    enum: ['jd2-api', 'jd2-folderwatch', 'qbittorrent', 'mixed'],
     default: 'jd2-api'
   },
   status: {
