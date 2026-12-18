@@ -289,6 +289,10 @@ export function GameDownloadLinks({
           // The user picked this exact link, so JD2_HOST_PRIORITY must not
           // filter it out for being an unlisted host.
           ignoreHostPriority: true,
+          // The rest of the post, in order, for failover if this link fails.
+          fallbackLinks: downloadLinks
+            .filter(other => other.url !== link.url)
+            .map(other => ({ service: other.service, url: other.url, type: other.type })),
         }),
       });
 

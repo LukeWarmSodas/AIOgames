@@ -26,6 +26,11 @@ type ManualDispatchParams = Omit<DispatchParams, 'trackedGameId'> & {
   trackedGameId?: string;
   /** Set when the user chose these links, bypassing host-priority filtering. */
   ignoreHostPriority?: boolean;
+  /**
+   * The post's other links, in post order, when the user sent one by hand.
+   * Recorded on the job so failover can move on to them if the pick fails.
+   */
+  fallbackLinks?: AutoDownloadLink[];
 };
 
 export type Jd2DispatchOutcome = 'sent' | 'skipped' | 'failed' | 'disabled' | 'duplicate';
@@ -357,10 +362,22 @@ export async function dispatchManualDownloadToJd2(
   const result = await performJd2Dispatch(params);
 
   if (params.trackedGameId) {
+    // A hand-picked link counts as tried; the rest of the post is what
+    // failover works through next.
+    const picked = params.ignoreHostPriority && params.fallbackLinks?.length
+      ? sortDownloadLinksByJd2Hierarchy(params.downloadLinks || [], getHostHierarchy(), { ignoreHostPriority: true })
+      : [];
     try {
       await recordAutoDownloadJob(
-        { ...params, trackedGameId: params.trackedGameId },
+        {
+          ...params,
+          trackedGameId: params.trackedGameId,
+          downloadLinks: picked.length
+            ? [...(params.downloadLinks || []), ...(params.fallbackLinks || [])]
+            : params.downloadLinks,
+        },
         result,
+        picked,
       );
     } catch (error) {
       // Bookkeeping must not mask links that were accepted successfully.

@@ -38,6 +38,8 @@ type Jd2SendBody = {
   ignoreHostPriority?: boolean;
   /** Tracked game to file the job under, when the caller already knows it. */
   trackedGameId?: string;
+  /** The post's other links, so a hand-picked send can fail over to them. */
+  fallbackLinks?: DownloadLinkLike[];
 };
 
 export async function POST(req: NextRequest) {
@@ -171,6 +173,7 @@ export async function POST(req: NextRequest) {
       gameLink: gameLink || postId,
       downloadLinks: links,
       ignoreHostPriority,
+      fallbackLinks: normalizeDownloadLinks(body.fallbackLinks),
     });
 
     if (!result.ok) {
