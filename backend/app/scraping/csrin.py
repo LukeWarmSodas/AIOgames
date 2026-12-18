@@ -66,8 +66,10 @@ CSRIN_RECENT_FORUM_ID = os.environ.get("CSRIN_RECENT_FORUM_ID", "22")
 # The background warmer uses this same cadence. Keep the forum scan quiet by
 # default; callers can still request an explicit manual refresh.
 CSRIN_RECENT_TTL_MS = _env_int("CSRIN_RECENT_TTL_MINUTES", 180) * 60 * 1000
+# Uploaders whose posts are clean Steam files with direct links, admitted
+# without a CSF marker.
 CSRIN_CSF_AUTHOR_IDS = tuple(
-    value.strip() for value in os.environ.get("CSRIN_CSF_AUTHOR_IDS", "1883392").split(",") if value.strip()
+    value.strip() for value in os.environ.get("CSRIN_CSF_AUTHOR_IDS", "1883392,3910470").split(",") if value.strip()
 )
 # These uploaders are useful discovery sources but do not exclusively post clean
 # Steam files, so their posts still need an explicit CSF marker to be admitted.
