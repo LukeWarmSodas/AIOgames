@@ -20,6 +20,10 @@ services:
       # The address you open in a browser; used for links in notifications and RSS.
       - NEXTAUTH_URL=${AIOGAMES_URL:-http://localhost:3001}
       - FLARESOLVERR_URL=http://flaresolverr:8191/v1
+      # FlareSolverr no longer gets past SkidrowReloaded's Cloudflare check, so
+      # search waits for its 60 s timeout and comes back empty. Run Byparr next
+      # to it and set BYPARR_URL in stack.env (e.g. http://byparr:8191/v1); it
+      # is tried when FlareSolverr fails.
       - LIBRARY_ROOT=/library/games
       - LIBRARY_DOWNLOAD_ROOT=/downloads/games
       - LIBRARY_WATCH_ENABLED=true

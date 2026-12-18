@@ -882,6 +882,10 @@ const autoDownloadJobSchema = new mongoose.Schema({
   attemptedHosts: [{
     type: String
   }],
+  // Links already handed to JD2, so failover tries the next one in post order.
+  attemptedUrls: [{
+    type: String
+  }],
   jdPackageId: {
     type: String,
     default: ''

@@ -319,6 +319,7 @@ export async function sendUpdateNotification(
                 source: updateData.source || 'Game Tracker',
                 changeType: 'automatic',
                 downloadLinks: updateData.downloadLinks,
+                manualLinks: updateData.manualLinks,
                 imageUrl: updateData.imageUrl
               });
           

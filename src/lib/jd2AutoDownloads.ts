@@ -122,11 +122,38 @@ export function sortDownloadLinksByJd2Hierarchy(
     return index === -1 ? Number.MAX_SAFE_INTEGER : index;
   };
 
-  return selected.sort((a, b) => {
-    const hostDelta = rank(a.hostKey) - rank(b.hostKey);
-    if (hostDelta !== 0) return hostDelta;
-    return a.url.localeCompare(b.url);
-  });
+  // Array.sort is stable, so links on the same host keep the order the post
+  // lists them in: the uploader's first mirror is tried first.
+  return selected.sort((a, b) => rank(a.hostKey) - rank(b.hostKey));
+}
+
+/** "part1", "Part 2", ".part03.rar": pieces of one archive, not mirrors. */
+export function partNumber(link: AutoDownloadLink): number | null {
+  const match = `${link.service || ''} ${link.url}`.match(/\bpart\s*0*(\d{1,3})\b|\.part0*(\d{1,3})\b/i);
+  return match ? Number(match[1] || match[2]) : null;
+}
+
+/**
+ * The next link(s) to hand JD2, from a list already sorted by
+ * sortDownloadLinksByJd2Hierarchy: the first one not yet tried.
+ *
+ * Several links on one host are usually mirrors of the same file, so they are
+ * tried one at a time. A multi-part archive is the exception: its parts are
+ * all needed, so they are sent together.
+ */
+export function nextJd2Attempt<T extends AutoDownloadLink & { hostKey: string }>(
+  sortedLinks: T[],
+  attemptedUrls: Iterable<string> = [],
+): T[] {
+  // Exact match: file-host IDs such as gofile's are case-sensitive.
+  const attempted = new Set(attemptedUrls);
+  const next = sortedLinks.find(link => !attempted.has(link.url));
+  if (!next) return [];
+  if (partNumber(next) === null) return [next];
+  return sortedLinks.filter(link =>
+    link.hostKey === next.hostKey
+    && partNumber(link) !== null
+    && !attempted.has(link.url));
 }
 
 function sanitizePackagePart(value: string): string {
@@ -232,15 +259,13 @@ async function recordAutoDownloadJob(
   params: DispatchParams,
   result: Jd2DispatchResult,
   /**
-   * The host JD2 was actually handed links for.
-   *
-   * This seeds `attemptedHosts`, which is what failover subtracts from the
-   * hierarchy to choose a replacement.
+   * The links JD2 was actually handed. They seed `attemptedUrls`, so failover
+   * moves on to the next link in the list.
    */
-  jd2Host?: string,
+  sentLinks: Array<AutoDownloadLink & { hostKey: string }> = [],
 ): Promise<void> {
   const candidateLinks = sortDownloadLinksByJd2Hierarchy(params.downloadLinks || []);
-  const currentHost = jd2Host || result.selectedHosts[0] || '';
+  const currentHost = sentLinks[0]?.hostKey || result.selectedHosts[0] || '';
   await AutoDownloadJob.findOneAndUpdate(
     { trackedGameId: params.trackedGameId, gameLink: params.gameLink },
     {
@@ -258,6 +283,7 @@ async function recordAutoDownloadJob(
         downloadLinks: candidateLinks,
         currentHost,
         attemptedHosts: currentHost ? [currentHost] : [],
+        attemptedUrls: sentLinks.map(link => link.url),
         status: result.outcome === 'sent' ? 'sent' : result.outcome === 'skipped' ? 'skipped' : 'failed',
         message: result.message,
         lastStatusAt: new Date(),
@@ -288,21 +314,16 @@ export async function dispatchAutoDownloadToJd2(params: DispatchParams): Promise
     return false;
   }
 
-  const sortedJd2Links = sortDownloadLinksByJd2Hierarchy(params.downloadLinks || []);
-  const firstHost = sortedJd2Links[0]?.hostKey;
-  const firstHostLinks = firstHost
-    ? sortedJd2Links.filter(link => link.hostKey === firstHost)
-    : [];
+  const firstAttempt = nextJd2Attempt(sortDownloadLinksByJd2Hierarchy(params.downloadLinks || []));
 
   const result = await performJd2Dispatch({
     ...params,
-    downloadLinks: firstHostLinks,
+    downloadLinks: firstAttempt,
     ignoreHostPriority: true,
   });
-  // `firstHost` is the host JD2 was given links for, so it is what failover
-  // must treat as already attempted.
+  // Failover resumes from the link after these.
   try {
-    await recordAutoDownloadJob(params, result, firstHost);
+    await recordAutoDownloadJob(params, result, firstAttempt);
   } catch (error) {
     // The links already reached JD2; losing the record only costs progress tracking.
     logger.error(`Could not record the JD2 job for ${params.gameTitle}:`, error);

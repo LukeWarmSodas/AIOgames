@@ -1,7 +1,7 @@
 import connectDB from './db';
 import { AutoDownloadJob } from './models';
 import { isJd2StatusConfigured, queryJd2Downloads, removeJd2Links, type Jd2Link, type Jd2Package } from './jd2Client';
-import { performJd2Dispatch, type AutoDownloadLink } from './jd2AutoDownloads';
+import { nextJd2Attempt, partNumber, performJd2Dispatch, type AutoDownloadLink } from './jd2AutoDownloads';
 import { getLocalProfile } from './localProfile';
 import { runLibraryScan } from './libraryScanner';
 import logger from '../utils/logger';
@@ -14,6 +14,7 @@ type MonitoredJob = {
   packageName: string;
   currentHost?: string;
   attemptedHosts?: string[];
+  attemptedUrls?: string[];
   hierarchy?: string[];
   downloadLinks?: Array<AutoDownloadLink & { hostKey?: string }>;
   jdPackageId?: string;
@@ -56,13 +57,34 @@ function classifyDownload(pkg: Jd2Package, links: Jd2Link[], stalled: boolean): 
   return 'waiting';
 }
 
+/** Whether JD2 is actively downloading something other than this package. */
+function jd2IsBusyElsewhere(packages: Jd2Package[], allLinks: Jd2Link[], packageId: string): boolean {
+  return packages.some(other => String(other.uuid) !== packageId && (other.running || Number(other.speed || 0) > 0))
+    || allLinks.some(link => String(link.packageUUID) !== packageId && (link.running || Number(link.speed || 0) > 0));
+}
+
 function packageLinks(allLinks: Jd2Link[], packageId: string): Jd2Link[] {
   return allLinks.filter(link => String(link.packageUUID) === packageId);
 }
 
-async function dispatchHost(job: MonitoredJob, host: string, reason: string): Promise<boolean> {
-  const links = (job.downloadLinks || []).filter(link => link.hostKey === host);
+type JobLink = AutoDownloadLink & { hostKey: string };
+
+function jobLinks(job: MonitoredJob): JobLink[] {
+  // Stored already sorted by host priority, in the order the post lists them.
+  return (job.downloadLinks || []).map(link => ({ ...link, hostKey: link.hostKey || '' }));
+}
+
+/** URLs already handed to JD2. Jobs from before per-link failover only recorded hosts. */
+function attemptedUrls(job: MonitoredJob): string[] {
+  if (job.attemptedUrls?.length) return job.attemptedUrls;
+  const hosts = new Set([...(job.attemptedHosts || []), job.currentHost || ''].filter(Boolean));
+  return jobLinks(job).filter(link => hosts.has(link.hostKey)).map(link => link.url);
+}
+
+async function dispatchLinks(job: MonitoredJob, links: JobLink[], reason: string): Promise<boolean> {
   if (!links.length) return false;
+  const host = links[0].hostKey;
+  const position = jobLinks(job).findIndex(link => link.url === links[0].url) + 1;
 
   const result = await performJd2Dispatch({
     gameTitle: job.gameTitle,
@@ -79,7 +101,7 @@ async function dispatchHost(job: MonitoredJob, host: string, reason: string): Pr
         status: result.ok ? 'retrying' : 'error',
         currentHost: host,
         selectedHosts: result.selectedHosts,
-        message: result.ok ? `${reason} Trying ${host}.` : result.message,
+        message: result.ok ? `${reason} Trying link ${position} (${host}).` : result.message,
         sentAt: new Date(),
         lastStatusAt: new Date(),
         lastProgressAt: new Date(),
@@ -88,22 +110,34 @@ async function dispatchHost(job: MonitoredJob, host: string, reason: string): Pr
         progressBytes: 0,
         speedBytesPerSecond: 0,
       },
-      $addToSet: { attemptedHosts: host },
+      $addToSet: { attemptedHosts: host, attemptedUrls: { $each: links.map(link => link.url) } },
       $inc: { retryCount: 1 },
     },
   );
   return result.ok;
 }
 
-async function failOver(job: MonitoredJob, links: Jd2Link[], reason: string): Promise<void> {
-  const attempted = new Set([...(job.attemptedHosts || []), job.currentHost || ''].filter(Boolean));
-  const nextHost = (job.hierarchy || [])
-    .find(host => !attempted.has(host) && (job.downloadLinks || []).some(link => link.hostKey === host));
+/** Re-send the links JD2 was last given, e.g. when it never created the package. */
+async function resendCurrent(job: MonitoredJob, reason: string): Promise<boolean> {
+  const tried = attemptedUrls(job);
+  const last = tried[tried.length - 1];
+  const links = jobLinks(job);
+  const lastLink = links.find(link => link.url === last);
+  if (!lastLink) return false;
+  // The last attempt was one mirror, or every part of one multi-part archive.
+  const lastGroup = partNumber(lastLink) === null
+    ? [lastLink]
+    : links.filter(link => link.hostKey === lastLink.hostKey && partNumber(link) !== null && tried.includes(link.url));
+  return dispatchLinks(job, lastGroup, reason);
+}
 
-  if (!nextHost) {
+async function failOver(job: MonitoredJob, links: Jd2Link[], reason: string): Promise<void> {
+  const next = nextJd2Attempt(jobLinks(job), attemptedUrls(job));
+
+  if (!next.length) {
     await AutoDownloadJob.updateOne(
       { _id: job._id },
-      { $set: { status: 'failed', message: `${reason} No fallback hosts remain.`, lastStatusAt: new Date() } },
+      { $set: { status: 'failed', message: `${reason} No other links remain.`, lastStatusAt: new Date() } },
     );
     return;
   }
@@ -120,7 +154,7 @@ async function failOver(job: MonitoredJob, links: Jd2Link[], reason: string): Pr
     return;
   }
 
-  await dispatchHost(job, nextHost, reason);
+  await dispatchLinks(job, next, reason);
 }
 
 export async function monitorJd2Downloads(): Promise<void> {
@@ -184,8 +218,8 @@ export async function monitorJd2Downloads(): Promise<void> {
 
         const sentAt = new Date(job.sentAt || 0).getTime();
         if (sentAt > 0 && now - sentAt >= missingMs) {
-          if ((job.retryCount || 0) < 1 && job.currentHost) {
-            await dispatchHost(job, job.currentHost, 'JD2 did not create the API job.');
+          if ((job.retryCount || 0) < 1 && attemptedUrls(job).length) {
+            await resendCurrent(job, 'JD2 did not create the API job.');
           } else {
             await AutoDownloadJob.updateOne(
               { _id: job._id },
@@ -203,7 +237,13 @@ export async function monitorJd2Downloads(): Promise<void> {
       const lastProgressAt = new Date(job.lastProgressAt || job.sentAt || 0).getTime();
       const madeProgress = progressBytes > Number(job.progressBytes || 0);
       const unfinished = !pkg.finished && (currentLinks.length === 0 || currentLinks.some(link => !link.finished));
-      const stalled = unfinished && !madeProgress && lastProgressAt > 0 && now - lastProgressAt >= stallMs;
+      // JD2 runs only a few downloads at once. A package waiting for its turn
+      // makes no progress but is not stuck, so its stall timer does not run.
+      const queuedBehindOthers = unfinished
+        && !pkg.running && !currentLinks.some(link => link.running)
+        && jd2IsBusyElsewhere(packages, links, packageId);
+      const stalled = unfinished && !queuedBehindOthers && !madeProgress
+        && lastProgressAt > 0 && now - lastProgressAt >= stallMs;
       const state = classifyDownload(pkg, currentLinks, stalled);
       const statusText = [pkg.status, ...currentLinks.map(link => link.status)].filter(Boolean).join(' | ');
 
@@ -220,7 +260,7 @@ export async function monitorJd2Downloads(): Promise<void> {
             etaSeconds: Number(pkg.eta || 0),
             message: statusText || state,
             lastStatusAt: new Date(),
-            ...(madeProgress ? { lastProgressAt: new Date() } : {}),
+            ...(madeProgress || queuedBehindOthers ? { lastProgressAt: new Date() } : {}),
           },
         },
       );

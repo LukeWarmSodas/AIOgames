@@ -89,8 +89,8 @@ function isSequelDifference(remaining: string): boolean {
  *    still get 0.85.
  */
 export function calculateGameSimilarity(title1: string, title2: string): number {
-  const clean1 = cleanGameTitle(title1).toLowerCase();
-  const clean2 = cleanGameTitle(title2).toLowerCase();
+  const clean1 = comparableTitle(title1);
+  const clean2 = comparableTitle(title2);
 
   // Every string contains "", so a title that cleans to nothing would score as
   // a substring of every other game.
@@ -114,34 +114,94 @@ export function calculateGameSimilarity(title1: string, title2: string): number 
   if (seq1 && !seq2 && seq1.base === clean2) return 0.3;
   if (seq2 && !seq1 && seq2.base === clean1) return 0.3;
 
-  // ── Substring check (sequel-aware) ───────────────────────────────────
-  const oneContainsTwo = clean1.includes(clean2);
-  const twoContainsOne = clean2.includes(clean1);
+  const words1 = clean1.split(' ');
+  const words2 = clean2.split(' ');
 
-  if (oneContainsTwo || twoContainsOne) {
-    // Determine the longer and shorter titles
-    const longer  = oneContainsTwo ? clean1 : clean2;
-    const shorter = oneContainsTwo ? clean2 : clean1;
-    const remaining = longer.replace(shorter, '').trim();
-
-    // If the remaining part looks like a sequel indicator, these are
-    // different games — return low similarity.
-    if (isSequelDifference(remaining)) {
-      return 0.3;
-    }
-
-    // Otherwise it's likely the same game with extra tags/noise
+  // ── Containment (sequel-aware), on whole words ───────────────────────
+  // Comparing characters let "stray" sit inside "straya".
+  const [shorter, longer] = words1.length <= words2.length ? [words1, words2] : [words2, words1];
+  const at = indexOfRun(longer, shorter);
+  if (at !== -1) {
+    const remaining = [...longer.slice(0, at), ...longer.slice(at + shorter.length)].join(' ');
+    // Extra real words ("The Game" vs "The Game Is Here") are a different game.
+    if (isSequelDifference(remaining)) return 0.3;
+    // Otherwise it's the same game with extra edition/tag words
     return 0.85;
   }
 
   // ── Word overlap (Jaccard) ───────────────────────────────────────────
-  const words1 = clean1.split(/\s+/).filter(w => w.length > 1);
-  const words2 = clean2.split(/\s+/).filter(w => w.length > 1);
+  const set1 = new Set(words1);
+  const set2 = new Set(words2);
+  const intersection = [...set1].filter(word => set2.has(word));
+  const union = new Set([...set1, ...set2]);
 
-  if (words1.length === 0 || words2.length === 0) return 0;
+  return intersection.length / union.size;
+}
 
-  const intersection = words1.filter(word => words2.includes(word));
-  const union = [...new Set([...words1, ...words2])];
+const NUMBER_WORDS: Record<string, string> = {
+  one: '1', two: '2', three: '3', four: '4', five: '5',
+  six: '6', seven: '7', eight: '8', nine: '9', ten: '10',
+};
 
-  return intersection.length / union.length;
+/**
+ * Cleaned title with spelling variants made equal, so that "Five Nights at
+ * Freddy's" and "5 nights at freddys" or "Hades II" and "hades 2" compare as
+ * the same words instead of relying on a loose score to bridge the gap.
+ */
+function comparableTitle(title: string): string {
+  // Before cleaning, which would otherwise split "Tōkon" and "40,000" apart.
+  const spelled = (title || '')
+    .replace(/[\u2122\u00ae\u00a9]/g, '') // ™ ® ©, which NFKD would turn into letters
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '') // Tōkon → Tokon
+    .replace(/(\d)[,.](?=\d{3}\b)/g, '$1'); // 40,000 → 40000
+  const words = mergeInitials(cleanGameTitle(spelled)
+    .toLowerCase()
+    .replace(/[\u2018\u2019\u2032'`]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(' ')
+    // A detached possessive ("man s") is noise.
+    .filter(word => word && word !== 's'));
+  return words
+    .map((word, index) => {
+      if (NUMBER_WORDS[word]) return NUMBER_WORDS[word];
+      // A lone "i" is only a numeral at the end ("Schedule I").
+      if (word === 'i') return index === words.length - 1 && index > 0 ? '1' : word;
+      const roman = ROMAN_MAP[word];
+      if (roman !== undefined) return String(roman);
+      // Plural and possessive spellings vary: "freddys" / "freddy", "mans" / "man".
+      return word.length > 3 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word;
+    })
+    .join(' ');
+}
+
+/** "p i" (from "P.I.") → "pi": a run of two or more single letters is one word. */
+function mergeInitials(words: string[]): string[] {
+  const merged: string[] = [];
+  let run: string[] = [];
+  const flush = () => {
+    if (run.length >= 2) merged.push(run.join(''));
+    else merged.push(...run);
+    run = [];
+  };
+  for (const word of words) {
+    if (/^[a-z]$/.test(word)) {
+      run.push(word);
+    } else {
+      flush();
+      merged.push(word);
+    }
+  }
+  flush();
+  return merged;
+}
+
+/** Index where `run` appears as consecutive words inside `words`, or -1. */
+function indexOfRun(words: string[], run: string[]): number {
+  if (!run.length || run.length > words.length) return -1;
+  for (let start = 0; start + run.length <= words.length; start++) {
+    if (run.every((word, offset) => words[start + offset] === word)) return start;
+  }
+  return -1;
 }

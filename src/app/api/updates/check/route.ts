@@ -1094,6 +1094,7 @@ export async function POST(request: Request) {
                       imageUrl: bestMatch.image ?? undefined,
                       updateType: 'update',
                       downloadLinks: fullDownloadLinks,
+                      manualLinks: bestMatch.csrinManualLinks,
                       trackedGameId: String(game._id),
                     });
                     
