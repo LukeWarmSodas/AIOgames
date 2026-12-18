@@ -19,14 +19,31 @@ import { setCsrinReliablePosters, setCsrinUntrustedPosters } from './gameapi/hel
 
 export const TRUSTED_POSTERS_KEY = 'csrinReliablePosters';
 export const UNTRUSTED_POSTERS_KEY = 'csrinUntrustedPosters';
+/** cs.rin.ru user IDs followed as direct-link uploaders. Read by the Python backend. */
+export const DIRECT_AUTHORS_KEY = 'csrinDirectAuthors';
+/** Must match the backend's built-in CSRIN_CSF_AUTHOR_IDS default. */
+const DEFAULT_DIRECT_AUTHORS = '1883392,3910470';
 const REFRESH_TTL_MS = 60 * 1000;
 
-type PosterKind = 'trusted' | 'untrusted';
+export type PosterKind = 'trusted' | 'untrusted' | 'direct';
 
-const CONFIG: Record<PosterKind, { storageKey: string; envVar: string; apply: (names: string[]) => void }> = {
-  trusted: { storageKey: TRUSTED_POSTERS_KEY, envVar: 'CSRIN_RELIABLE_POSTERS', apply: setCsrinReliablePosters },
-  untrusted: { storageKey: UNTRUSTED_POSTERS_KEY, envVar: 'CSRIN_UNTRUSTED_POSTERS', apply: setCsrinUntrustedPosters },
+const CONFIG: Record<PosterKind, { storageKey: string; envVar: string; envDefault?: string }> = {
+  trusted: { storageKey: TRUSTED_POSTERS_KEY, envVar: 'CSRIN_RELIABLE_POSTERS' },
+  untrusted: { storageKey: UNTRUSTED_POSTERS_KEY, envVar: 'CSRIN_UNTRUSTED_POSTERS' },
+  // Only the backend scrapes uploader pages, so nothing is applied here.
+  direct: { storageKey: DIRECT_AUTHORS_KEY, envVar: 'CSRIN_CSF_AUTHOR_IDS', envDefault: DEFAULT_DIRECT_AUTHORS },
 };
+
+/**
+ * A cs.rin.ru user ID from whatever was pasted: a bare ID, a profile link
+ * (`u=123`) or an author search link (`author_id=123`). Null if none.
+ */
+export function parseCsrinAuthorId(input: string): string | null {
+  const text = input.trim();
+  if (/^\d+$/.test(text)) return text;
+  const match = text.match(/[?&](?:author_id|u)=(\d+)/i);
+  return match ? match[1] : null;
+}
 
 let lastRefreshedAt = 0;
 let refreshInFlight: Promise<void> | null = null;
@@ -47,7 +64,8 @@ function dedupeCaseInsensitive(names: string[]): string[] {
 
 /** Names hard-coded via the env var for this kind. Always applied, non-removable. */
 export function getEnvPosters(kind: PosterKind): string[] {
-  return dedupeCaseInsensitive((process.env[CONFIG[kind].envVar] || '').split(','));
+  const { envVar, envDefault } = CONFIG[kind];
+  return dedupeCaseInsensitive((process.env[envVar] || envDefault || '').split(','));
 }
 
 /** The names stored in the database (i.e. added through the admin UI). */

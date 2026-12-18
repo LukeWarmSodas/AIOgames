@@ -21,6 +21,8 @@ from .scraping import csrin
 
 TRUSTED_KEY = "csrinReliablePosters"
 UNTRUSTED_KEY = "csrinUntrustedPosters"
+# cs.rin.ru user IDs whose posts are followed as direct-link releases.
+DIRECT_KEY = "csrinDirectAuthors"
 _TTL_MS = 60 * 1000
 
 _last_refreshed = 0.0
@@ -47,6 +49,7 @@ async def refresh_csrin_posters(force: bool = False) -> None:
         untrusted = _env_list("CSRIN_UNTRUSTED_POSTERS") + await _stored_list(UNTRUSTED_KEY)
         csrin.set_reliable_posters(trusted)
         csrin.set_untrusted_posters(untrusted)
+        csrin.set_direct_authors(await _stored_list(DIRECT_KEY))
         _last_refreshed = time.time() * 1000
     except Exception as error:  # noqa: BLE001
         print(f"Could not refresh csrin poster lists: {error}")

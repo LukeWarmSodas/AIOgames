@@ -3,8 +3,22 @@ import { getCurrentUser } from '../../../../lib/auth';
 import {
   getEnvPosters,
   getStoredPosters,
+  parseCsrinAuthorId,
   saveStoredPosters,
 } from '../../../../lib/trustedPosters';
+
+async function snapshot() {
+  const [trusted, untrusted, direct] = await Promise.all([
+    getStoredPosters('trusted'),
+    getStoredPosters('untrusted'),
+    getStoredPosters('direct'),
+  ]);
+  return {
+    trusted: { stored: trusted, env: getEnvPosters('trusted') },
+    untrusted: { stored: untrusted, env: getEnvPosters('untrusted') },
+    direct: { stored: direct, env: getEnvPosters('direct') },
+  };
+}
 
 /**
  * cs.rin.ru poster reputation, editable at runtime from the admin settings tab.
@@ -19,15 +33,7 @@ export async function GET() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const [trusted, untrusted] = await Promise.all([
-    getStoredPosters('trusted'),
-    getStoredPosters('untrusted'),
-  ]);
-
-  return NextResponse.json({
-    trusted: { stored: trusted, env: getEnvPosters('trusted') },
-    untrusted: { stored: untrusted, env: getEnvPosters('untrusted') },
-  });
+  return NextResponse.json(await snapshot());
 }
 
 export async function PUT(req: NextRequest) {
@@ -36,7 +42,7 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  let body: { trusted?: unknown; untrusted?: unknown };
+  let body: { trusted?: unknown; untrusted?: unknown; direct?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -67,13 +73,24 @@ export async function PUT(req: NextRequest) {
     await saveStoredPosters('untrusted', untrusted);
   }
 
-  const [trusted, untrusted] = await Promise.all([
-    getStoredPosters('trusted'),
-    getStoredPosters('untrusted'),
-  ]);
+  if (body.direct !== undefined) {
+    const entries = clean(body.direct);
+    if (!entries) {
+      return NextResponse.json({ error: 'direct must be an array of strings' }, { status: 400 });
+    }
+    const ids: string[] = [];
+    for (const entry of entries) {
+      const id = parseCsrinAuthorId(entry);
+      if (!id) {
+        return NextResponse.json(
+          { error: `Could not find a cs.rin.ru user ID in "${entry.slice(0, 80)}". Paste their profile or search link, or the ID.` },
+          { status: 400 },
+        );
+      }
+      ids.push(id);
+    }
+    await saveStoredPosters('direct', ids);
+  }
 
-  return NextResponse.json({
-    trusted: { stored: trusted, env: getEnvPosters('trusted') },
-    untrusted: { stored: untrusted, env: getEnvPosters('untrusted') },
-  });
+  return NextResponse.json(await snapshot());
 }
