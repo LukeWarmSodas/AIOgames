@@ -41,12 +41,14 @@ function envMinutes(name: string, fallback: number): number {
 }
 
 /**
- * Statuses where the host refuses this connection outright (quota used up,
- * Cloudflare block, premium-only file). Every link on that host would fail the
- * same way, so failover skips the rest of them.
+ * Statuses where the host refuses this connection outright (Cloudflare block,
+ * premium-only file). Every link on that host would fail the same way, so
+ * failover skips the rest of them. Download limits (gofile's monthly cap) are
+ * left out on purpose: JD2 gets past those through a proxy, so the download
+ * just waits and carries on.
  */
 function hostBlockedReason(statusText: string): boolean {
-  return /limit exceeded|download limit|traffic limit|quota|upgrade to premium|premium only|only for premium|premium account|blocked by cloudflare|site-protection|ip (?:is )?blocked|ip address (?:is )?blocked|banned/i.test(statusText);
+  return /premium only|only for premium|premium account|blocked by cloudflare|site-protection|ip (?:is )?blocked|ip address (?:is )?blocked|banned/i.test(statusText);
 }
 
 function classifyDownload(pkg: Jd2Package, links: Jd2Link[], stalled: boolean): DownloadState {
@@ -282,9 +284,13 @@ export async function monitorJd2Downloads(): Promise<void> {
       // makes no progress but is not stuck, so its stall timer does not run.
       // Only a package that is plain waiting counts; one stuck on a captcha or
       // an error must keep its timer running so it can fail over.
-      const queuedBehindOthers = unfinished
-        && classifyDownload(pkg, currentLinks, false) === 'waiting'
-        && jd2IsBusyElsewhere(packages, links, packageId);
+      // A download limit (gofile's monthly cap) is waited out through JD2's
+      // proxy, so it doesn't count as stalled either.
+      const plainWaiting = unfinished && classifyDownload(pkg, currentLinks, false) === 'waiting';
+      const waitingOnLimit = plainWaiting
+        && /limit exceeded|download limit|traffic limit|quota/i.test([pkg.status, ...currentLinks.map(link => link.status)].join(' '));
+      const queuedBehindOthers = plainWaiting
+        && (waitingOnLimit || jd2IsBusyElsewhere(packages, links, packageId));
       const stalled = unfinished && !queuedBehindOthers && !madeProgress
         && lastProgressAt > 0 && now - lastProgressAt >= stallMs;
       const state = classifyDownload(pkg, currentLinks, stalled);
