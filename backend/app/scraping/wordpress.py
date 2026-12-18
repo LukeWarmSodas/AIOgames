@@ -150,13 +150,21 @@ def extract_description(content: str | None) -> str:
 _HREF_RE = re.compile(r'<a[^>]+href=["\']([^"\']+)["\']', re.I)
 
 
-async def extract_download_links(post_url: str, site_type: str = "skidrow", wp_content: str | None = None) -> list[dict]:
+async def extract_download_links(
+    post_url: str,
+    site_type: str = "skidrow",
+    wp_content: str | None = None,
+    page_html: str | None = None,
+) -> list[dict]:
     if site_type not in ("skidrow", "freegog"):
         return []  # other sites not ported in M2
 
     try:
-        resp = await fetch_skidrow(post_url, is_page_request=True)
-        html = resp.text if (resp and resp.ok) else (wp_content or "")
+        if page_html:
+            html = page_html
+        else:
+            resp = await fetch_skidrow(post_url, is_page_request=True)
+            html = resp.text if (resp and resp.ok) else (wp_content or "")
         if not html:
             return []
 
