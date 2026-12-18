@@ -170,7 +170,9 @@ export async function POST(req: NextRequest) {
       trackedGameId,
       gameTitle: title,
       version: (body.version || '').trim() || undefined,
-      gameLink: gameLink || postId,
+      // Identifies the job when the game isn't tracked, so prefer the post URL
+      // and fall back to a site-qualified post id.
+      gameLink: gameLink || (siteType && postId ? `${siteType}_${postId}` : postId),
       downloadLinks: links,
       ignoreHostPriority,
       fallbackLinks: normalizeDownloadLinks(body.fallbackLinks),

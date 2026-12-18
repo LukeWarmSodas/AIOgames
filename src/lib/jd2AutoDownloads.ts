@@ -259,9 +259,12 @@ export async function performJd2Dispatch(
   }
 }
 
-/** Persist the outcome of a dispatch against its tracked game. */
+/**
+ * Persist the outcome of a dispatch. Keyed by tracked game and post, or by the
+ * post alone (trackedGameId null) for an untracked game.
+ */
 async function recordAutoDownloadJob(
-  params: DispatchParams,
+  params: Omit<DispatchParams, 'trackedGameId'> & { trackedGameId?: string },
   result: Jd2DispatchResult,
   /**
    * The links JD2 was actually handed. They seed `attemptedUrls`, so failover
@@ -272,11 +275,11 @@ async function recordAutoDownloadJob(
   const candidateLinks = sortDownloadLinksByJd2Hierarchy(params.downloadLinks || []);
   const currentHost = sentLinks[0]?.hostKey || result.selectedHosts[0] || '';
   await AutoDownloadJob.findOneAndUpdate(
-    { trackedGameId: params.trackedGameId, gameLink: params.gameLink },
+    { trackedGameId: params.trackedGameId || null, gameLink: params.gameLink },
     {
       $set: {
         userId: params.userId,
-        trackedGameId: params.trackedGameId,
+        trackedGameId: params.trackedGameId || null,
         gameTitle: params.gameTitle,
         version: params.version || '',
         gameLink: params.gameLink,
@@ -353,15 +356,17 @@ export async function dispatchAutoDownloadToJd2(params: DispatchParams): Promise
  *    dispatch, and an explicit click is consent on its own,
  *  - re-sends a release that was already dispatched, because asking again is
  *    the normal way to recover from a download the user cancelled in JD2,
- *  - tolerates an untracked game. The AutoDownloadJob ledger requires a
- *    tracked game, so an untracked send still reaches JD2 but isn't recorded.
+ *  - tolerates an untracked game. Its job is filed under the post alone
+ *    (trackedGameId null), so it is still monitored and can fail over.
  */
 export async function dispatchManualDownloadToJd2(
   params: ManualDispatchParams,
 ): Promise<Jd2DispatchResult> {
   const result = await performJd2Dispatch(params);
 
-  if (params.trackedGameId) {
+  // Untracked games are recorded too, by post, so their downloads get the
+  // same monitoring and failover.
+  if (params.trackedGameId || params.gameLink) {
     // A hand-picked link counts as tried; the rest of the post is what
     // failover works through next.
     const picked = params.ignoreHostPriority && params.fallbackLinks?.length
@@ -371,7 +376,6 @@ export async function dispatchManualDownloadToJd2(
       await recordAutoDownloadJob(
         {
           ...params,
-          trackedGameId: params.trackedGameId,
           downloadLinks: picked.length
             ? [...(params.downloadLinks || []), ...(params.fallbackLinks || [])]
             : params.downloadLinks,

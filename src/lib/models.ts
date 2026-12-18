@@ -824,10 +824,12 @@ const autoDownloadJobSchema = new mongoose.Schema({
     required: true,
     index: true
   },
+  // Null for a send from search or the home feed: the job is then identified
+  // by the post (gameLink) alone, so it still gets monitoring and failover.
   trackedGameId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'TrackedGame',
-    required: true,
+    default: null,
     index: true
   },
   gameTitle: {
