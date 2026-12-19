@@ -13,6 +13,7 @@ BYPARR_URL / FLARESOLVERR_URL are accepted interchangeably. The exact Byparr
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import time
@@ -22,6 +23,21 @@ import httpx
 
 SITE_FETCH_TIMEOUT_MS = int(os.environ.get("SITE_FETCH_TIMEOUT_MS", "60000"))
 FLARE_TIMEOUT_MS = int(os.environ.get("FLARE_TIMEOUT_MS", "60000"))
+
+
+
+def _limit(name: str, default: int) -> int:
+    try:
+        return max(1, int(os.environ.get(name, "")))
+    except ValueError:
+        return default
+
+
+# Byparr and FlareSolverr start a whole browser per request and have no limit of
+# their own: a burst once opened 41 Firefoxes and ran the NAS out of memory.
+# Requests past this wait their turn here.
+SOLVER_CONCURRENCY = _limit("CF_SOLVER_CONCURRENCY", 3)
+_SOLVER_SLOTS = asyncio.Semaphore(SOLVER_CONCURRENCY)
 
 # `<pre>...</pre>` wrapper FlareSolverr puts around JSON API responses.
 _PRE_RE = re.compile(r"<pre[^>]*>([\s\S]*?)</pre>", re.IGNORECASE)
@@ -163,9 +179,11 @@ async def solve_via_flaresolverr(url: str, session: str = "default", base_url: s
     if not base:
         return None
 
+    # Longer than the solver's own limit, so its browser is gone by the time the
+    # slot is given to the next request.
     timeout = httpx.Timeout((FLARE_TIMEOUT_MS + 5000) / 1000)
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with _SOLVER_SLOTS, httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(
                 base,
                 headers={"Content-Type": "application/json"},

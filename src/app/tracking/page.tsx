@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { TrackedGamePosterCard } from '../../components/TrackedGamePosterCard';
@@ -553,31 +553,61 @@ export default function TrackingDashboard() {
     setFilteredGames(sortedGames);
   }, [trackedGames, searchQuery, statusFilter, sortBy, sortOrder, sortGames, getDisplayTitle]);
 
-  // After loading tracked games, fetch latest Steam info for Steam-verified ones
+  // Games already asked for since the last load. These effects rerun on every
+  // change to trackedGames, and must not start over each time.
+  const steamRequested = useRef(new Set<string>());
+  const gogRequested = useRef(new Set<string>());
+  const infoRun = useRef(0);
+  const restartInfoFetches = useCallback(() => {
+    infoRun.current += 1; // stops loops from before
+    steamRequested.current.clear();
+    gogRequested.current.clear();
+  }, []);
+  useEffect(() => restartInfoFetches, [restartInfoFetches]);
+
+  // After loading tracked games, fetch latest Steam info for Steam-verified ones.
+  // One at a time: each uncached app costs the NAS a full browser.
   useEffect(() => {
+    const run = infoRun.current;
+    const toFetch = trackedGames.filter(g =>
+      (g.steamVerified || g.gogVerified) && g.steamAppId && !steamRequested.current.has(g._id));
+    toFetch.forEach(g => steamRequested.current.add(g._id));
+
     const fetchSteamLatestForGames = async () => {
-      const toFetch = trackedGames.filter(g => (g.steamVerified || g.gogVerified) && g.steamAppId && !steamLatest[g._id]);
-      // Fetch sequentially with a small delay to be polite
       for (const g of toFetch) {
+        if (run !== infoRun.current) return;
         try {
-          const res = await fetch(`/api/steamdb?action=updates&appId=${g.steamAppId}&limit=1`, {
-            // Leverage route cache headers via Next fetch cache
-            cache: 'force-cache',
-          });
-          if (res.ok) {
-            const data = await res.json();
-            const latest = data.data?.updates?.[0];
-            if (latest) {
-              setSteamLatest(prev => ({
-                ...prev,
-                [g._id]: {
-                  version: latest.version,
-                  build: latest.changeNumber,
-                  date: latest.date,
-                  link: latest.link,
+          const res = await fetch(`/api/steamdb?action=updates&appId=${g.steamAppId}&limit=1`);
+          const latest = res.ok ? (await res.json()).data?.updates?.[0] : null;
+          if (run !== infoRun.current) return;
+          if (latest) {
+            setSteamLatest(prev => ({
+              ...prev,
+              [g._id]: {
+                version: latest.version,
+                build: latest.changeNumber,
+                date: latest.date,
+                link: latest.link,
+              },
+            }));
+            setTrackedGames(prev => prev.map(game => {
+              if (game._id !== g._id) return game;
+              const steamUpdate = { ...latest, version: latest.version || game.gogVersion };
+              const versionCheck = checkIfVersionOutdated(game, steamUpdate);
+              return {
+                ...game,
+                steamdbUpdate: {
+                  title: steamUpdate.description || steamUpdate.gameTitle,
+                  version: steamUpdate.version,
+                  buildNumber: steamUpdate.changeNumber,
+                  date: steamUpdate.date,
+                  link: steamUpdate.link,
+                  isOutdated: versionCheck.isOutdated,
+                  outdatedReason: versionCheck.reason,
+                  suggestion: versionCheck.suggestion,
                 },
-              }));
-            }
+              };
+            }));
           }
         } catch {
           // Ignore per-game errors
@@ -587,18 +617,21 @@ export default function TrackingDashboard() {
       }
     };
 
-    if (trackedGames.length) {
-      fetchSteamLatestForGames();
-    }
+    if (toFetch.length) void fetchSteamLatestForGames();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trackedGames]);
 
   // Fetch latest GOG info for GOG-verified games
   useEffect(() => {
+    const run = infoRun.current;
+    const toFetch = trackedGames.filter(g =>
+      g.gogVerified && g.gogProductId && g.gogProductId !== -1 && !gogLatest[g._id] && !gogRequested.current.has(g._id));
+    toFetch.forEach(g => gogRequested.current.add(g._id));
+
     const fetchGOGLatestForGames = async () => {
-      const toFetch = trackedGames.filter(g => g.gogVerified && g.gogProductId && g.gogProductId !== -1 && !gogLatest[g._id]);
       // Fetch sequentially with a small delay
       for (const g of toFetch) {
+        if (run !== infoRun.current) return;
         try {
           const res = await fetch(`/api/gogdb?action=version&productId=${g.gogProductId}&os=windows`, {
             cache: 'default', // Changed from 'force-cache' to avoid caching 404s
@@ -625,9 +658,7 @@ export default function TrackingDashboard() {
       }
     };
 
-    if (trackedGames.length) {
-      fetchGOGLatestForGames();
-    }
+    if (toFetch.length) void fetchGOGLatestForGames();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trackedGames]);
 
@@ -640,81 +671,15 @@ export default function TrackingDashboard() {
       
       const games = dedupeTrackedGames((data.games || []) as TrackedGame[]);
       
-      // Show games immediately — don't block on SteamDB
+      // Show games immediately; SteamDB and GOG details follow in the background.
+      restartInfoFetches();
       setTrackedGames(games);
       setLoading(false);
-      
-      // Fetch SteamDB updates in the background for Steam/GOG-verified games
-      const steamVerifiedGames = games.filter((game: TrackedGame) => 
-        game.steamAppId && (game.steamVerified || game.gogVerified)
-      );
-      
-      if (steamVerifiedGames.length > 0) {
-        // Fetch SteamDB data for each game in parallel
-        const steamUpdatePromises = steamVerifiedGames.map(async (game: TrackedGame) => {
-          try {
-            const steamResponse = await fetch(`/api/steamdb?action=updates&appId=${game.steamAppId}`);
-            if (steamResponse.ok) {
-              const steamData = await steamResponse.json();
-              const updates = steamData.data?.updates || [];
-              if (updates.length > 0) {
-                const latestUpdate = updates[0];
-                return {
-                  appId: game.steamAppId?.toString(),
-                  update: latestUpdate
-                };
-              }
-            }
-          } catch (error) {
-            console.warn(`Failed to fetch SteamDB for app ${game.steamAppId}:`, error);
-          }
-          return null;
-        });
-        
-        const steamUpdates = (await Promise.all(steamUpdatePromises)).filter(Boolean);
-        
-        if (steamUpdates.length > 0) {
-          // Merge SteamDB updates into the already-displayed games
-          setTrackedGames(prev => prev.map((game: TrackedGame) => {
-            if (game.steamAppId && (game.steamVerified || game.gogVerified)) {
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              const steamData = steamUpdates.find((s: any) => 
-                s?.appId === game.steamAppId?.toString()
-              );
-              
-              if (steamData?.update) {
-                const steamUpdate = steamData.update;
-                
-                if (!steamUpdate.version && game.gogVersion) {
-                  steamUpdate.version = game.gogVersion;
-                }
-                
-                const versionCheck = checkIfVersionOutdated(game, steamUpdate);
-                
-                return {
-                  ...game,
-                  steamdbUpdate: {
-                    title: steamUpdate.description || steamUpdate.gameTitle,
-                    version: steamUpdate.version,
-                    buildNumber: steamUpdate.changeNumber,
-                    date: steamUpdate.date,
-                    link: steamUpdate.link,
-                    isOutdated: versionCheck.isOutdated,
-                    outdatedReason: versionCheck.reason,
-                    suggestion: versionCheck.suggestion,
-                  }
-                };
-              }
-            }
-            return game;
-          }));
-        }
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An error occurred');
       setLoading(false);
     }
-  }, [checkIfVersionOutdated]);
+  }, [restartInfoFetches]);
 
   useEffect(() => {
     if (status === 'authenticated') {
