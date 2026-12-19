@@ -75,6 +75,11 @@ export function TrackedGamePosterCard(props: TrackedGamePosterCardProps) {
     gameLink,
     steamVerified,
     steamName,
+    currentVersionNumber,
+    currentBuildNumber,
+    steamdbUpdate,
+    gogLatestVersion,
+    gogLatestBuildId,
     libraryMatch,
     downloadStatus,
     onUntrack,
@@ -100,6 +105,16 @@ export function TrackedGamePosterCard(props: TrackedGamePosterCardProps) {
     ? Math.min(100, Math.round((downloadStatus.progressBytes / downloadStatus.totalBytes) * 100))
     : 0;
 
+  const displayTitle = steamVerified && steamName ? steamName : title;
+  const installed = formatVersion(currentVersionNumber, currentBuildNumber);
+  const latest = formatVersion(
+    steamdbUpdate?.version || gogLatestVersion,
+    steamdbUpdate?.buildNumber || gogLatestBuildId,
+  );
+  const versionLine = hasUpdate && latest && latest !== installed
+    ? `${installed || 'Installed'} → ${latest}`
+    : installed || latest || '';
+
   const handleOpenDetails = () => {
     if (appid) {
       router.push(`/appid/${appid}`);
@@ -111,13 +126,12 @@ export function TrackedGamePosterCard(props: TrackedGamePosterCardProps) {
 
   // Collapsed view (poster card)
   return (
-    <div className={`relative group self-start ${className}`}>
-      {/* Poster Image Container */}
-      <div 
-        className="relative rounded-lg overflow-hidden bg-gray-800 shadow-lg transition-all duration-300 group-hover:shadow-2xl group-hover:scale-105 h-[350px] sm:h-[420px] flex items-center cursor-pointer"
+    <div className={`group self-start flex flex-col gap-2 ${className}`}>
+      {/* Cover */}
+      <div
+        className="relative rounded-2xl overflow-hidden bg-slate-800 border border-slate-200 dark:border-white/10 aspect-[4/5] cursor-pointer transition-colors duration-200 group-hover:border-primary-400/60"
         onClick={handleOpenDetails}
       >
-        {/* Image */}
         <ImageWithFallback
           src={image}
           alt={title}
@@ -127,66 +141,27 @@ export function TrackedGamePosterCard(props: TrackedGamePosterCardProps) {
           deferUntilVisible
           className="w-full h-full object-cover"
         />
-        
-        {/* Gradient Overlay */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black via-black/50 to-transparent opacity-60 group-hover:opacity-80 transition-opacity" />
-        
-        {/* Top Action Buttons */}
-        <div className="absolute top-2 left-2 right-2 flex justify-between items-start z-30">
-          {/* Untrack Button - Top Left */}
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onUntrack();
-            }}
-            className="bg-red-600/90 hover:bg-red-700 text-white p-1.5 rounded shadow-lg transition-all duration-200 hover:scale-110"
-            title="Stop tracking this game"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-            </svg>
-          </button>
-          
-          {/* Check Update Button - Top Right */}
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onCheckUpdate();
-            }}
-            disabled={isCheckingUpdate}
-            className="bg-blue-600/90 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white p-1.5 rounded shadow-lg transition-all duration-200 hover:scale-110"
-            title="Check for updates"
-          >
-            {isCheckingUpdate ? (
-              <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" />
-            ) : (
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-              </svg>
-            )}
-          </button>
-        </div>
-        
-        {/* Status Badges */}
-        <div className="absolute top-12 left-2 right-2 flex flex-wrap justify-end items-start gap-1 z-30">
+
+        {/* Soft fade so the pills stay readable on bright covers */}
+        <div className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/50 to-transparent pointer-events-none" />
+
+        {/* Status pills - top left */}
+        <div className="absolute top-2 left-2 right-20 flex flex-wrap items-start gap-1 z-30">
           {hasUpdate && (
-            <span className="bg-red-500 text-white text-xs font-bold px-2 py-1 rounded animate-pulse">
-              UPDATE
-            </span>
+            <span className="status-pill bg-warning-400 text-stone-900">Update</span>
           )}
-          {!appid && (
-            <span className="bg-yellow-500 text-black text-xs font-bold px-2 py-1 rounded ml-2">
-              NO APPID
-            </span>
+          {isCheckingUpdate && (
+            <span className="status-pill bg-slate-700 text-slate-100">Checking</span>
           )}
           {libraryMatch && (
-            <span className="bg-emerald-500 text-white text-xs font-bold px-2 py-1 rounded ml-2">
-              ON NAS
-            </span>
+            <span className="status-pill bg-success-700 text-success-50">On NAS</span>
+          )}
+          {!appid && (
+            <span className="status-pill bg-slate-900/80 text-warning-300 border border-warning-400/50">No AppID</span>
           )}
           {downloadStatus && (
             <span
-              className={`${statusColors[downloadStatus.status] || 'bg-slate-500'} text-white text-xs font-bold px-2 py-1 rounded max-w-full truncate`}
+              className={`status-pill ${statusColors[downloadStatus.status] || 'bg-slate-500'} text-white max-w-full truncate`}
               title={downloadStatus.message || downloadStatus.status}
             >
               JD2 {downloadStatus.status.toUpperCase()}
@@ -196,24 +171,52 @@ export function TrackedGamePosterCard(props: TrackedGamePosterCardProps) {
           )}
         </div>
 
-        {/* Title Overlay - Always visible at bottom */}
-        <div className="absolute bottom-0 left-0 right-0 p-3 z-10 bg-gradient-to-t from-black/90 to-transparent">
-          <h3 className="text-white font-bold text-sm mb-1 line-clamp-2">
-            {steamVerified && steamName ? steamName : title}
-          </h3>
+        {/* Actions - top right */}
+        <div className="absolute top-2 right-2 flex items-center gap-1.5 z-30">
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onCheckUpdate();
+            }}
+            disabled={isCheckingUpdate}
+            className="w-8 h-8 flex items-center justify-center rounded-full bg-slate-900/75 hover:bg-primary-500 text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            title="Check for updates"
+            aria-label="Check for updates"
+          >
+            {isCheckingUpdate ? (
+              <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" />
+            ) : (
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+            )}
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onUntrack();
+            }}
+            className="w-8 h-8 flex items-center justify-center rounded-full bg-slate-900/75 hover:bg-red-600 text-white transition-colors"
+            title="Stop tracking this game"
+            aria-label="Stop tracking this game"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+            </svg>
+          </button>
         </div>
 
         {/* Hover Overlay with Quick Actions */}
-        <div className="absolute inset-0 bg-black/95 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-4 z-20">
+        <div className="absolute inset-0 bg-slate-950/95 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-4 z-20">
           <div className="space-y-2" onClick={(e) => e.stopPropagation()}>
-            <h4 className="text-white font-bold text-base mb-3 line-clamp-3">{steamVerified && steamName ? steamName : title}</h4>
-            
+            <h4 className="text-white font-bold text-base mb-3 line-clamp-3">{displayTitle}</h4>
+
             <a
               href={gameLink}
               target="_blank"
               rel="noopener noreferrer"
               onClick={(e) => e.stopPropagation()}
-              className="block w-full px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors text-sm font-medium flex items-center justify-center gap-1"
+              className="block w-full px-3 py-2 bg-primary-500 hover:bg-primary-600 text-white rounded-xl transition-colors text-sm font-medium flex items-center justify-center gap-1"
               title="Open game page"
             >
               <ExternalLinkIcon className="w-3 h-3" /> Open Source Page
@@ -228,7 +231,7 @@ export function TrackedGamePosterCard(props: TrackedGamePosterCardProps) {
             </div>
 
             {libraryMatch && (
-              <div className="rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
+              <div className="rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
                 <div className="font-semibold text-emerald-200">Available locally</div>
                 <div className="mt-1 break-all">{libraryMatch.relativePath}</div>
               </div>
@@ -236,6 +239,28 @@ export function TrackedGamePosterCard(props: TrackedGamePosterCardProps) {
           </div>
         </div>
       </div>
+
+      {/* Title and version under the cover */}
+      <button
+        type="button"
+        onClick={handleOpenDetails}
+        className="text-left px-0.5 flex flex-col gap-0.5"
+      >
+        <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-2">{displayTitle}</span>
+        {versionLine && (
+          <span className={`text-xs ${hasUpdate ? 'text-warning-600 dark:text-warning-300' : 'text-slate-500 dark:text-slate-400'}`}>
+            {versionLine}
+          </span>
+        )}
+      </button>
     </div>
   );
+}
+
+/** "1.4.2" -> "v1.4.2", falling back to "Build 18234" when there is no version. */
+function formatVersion(version?: string, build?: string): string {
+  const v = String(version || '').trim();
+  if (v) return /^v/i.test(v) ? v : `v${v}`;
+  const b = String(build || '').trim();
+  return b ? `Build ${b}` : '';
 }

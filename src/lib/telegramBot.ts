@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { User, TrackedGame } from './models';
+import { selfUrl } from './selfUrl';
 import connectDB from './db';
 
 export interface TelegramUpdate {
@@ -260,7 +261,7 @@ async function handleTrackCommand(chatId: number, args: string[], user: any, bot
   await botClient.sendMessage(chatId, `🔍 Searching for "${query}"...`);
 
   try {
-    const searchResponse = await fetch(`${process.env.NEXTAUTH_URL}/api/games/search?search=${encodeURIComponent(query)}`);
+    const searchResponse = await fetch(`${selfUrl()}/api/games/search?search=${encodeURIComponent(query)}`);
     
     if (!searchResponse.ok) {
       throw new Error('Search failed');
@@ -356,7 +357,7 @@ async function handleSearchCommand(chatId: number, args: string[], botClient: Te
   await botClient.sendMessage(chatId, `🔍 Searching for "${query}"...`);
 
   try {
-    const response = await fetch(`${process.env.NEXTAUTH_URL}/api/games/search?search=${encodeURIComponent(query)}`);
+    const response = await fetch(`${selfUrl()}/api/games/search?search=${encodeURIComponent(query)}`);
     
     if (!response.ok) {
       throw new Error('Search failed');

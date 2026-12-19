@@ -274,6 +274,30 @@ export function normalizeVersionString(version: string): string {
 }
 
 /**
+ * SteamDB build history, now sourced from the Python backend (steamdb.info
+ * PatchnotesRSS via the CF solver) instead of the flaky external Worker. Server-
+ * side only — the build resolvers below are all called from API routes, and this
+ * uses the internal key against the unpublished backend port.
+ */
+export async function getSteamDbBuilds(appId: string | number): Promise<SteamDbBuildItem[]> {
+  const key = (process.env.INTERNAL_API_SECRET || '').trim();
+  const base = (process.env.BACKEND_INTERNAL_URL || 'http://aiogames-backend:8000').replace(/\/+$/, '');
+  const id = String(appId ?? '').trim();
+  if (!key || !id) return [];
+  try {
+    const res = await fetch(`${base}/api/steamdb/builds?appid=${encodeURIComponent(id)}`, {
+      headers: { 'x-aio-internal-key': key },
+      cache: 'no-store',
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data?.builds) ? (data.builds as SteamDbBuildItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Resolve a SteamDB build ID for a given version string using the Worker's aggregated builds
  */
 export async function resolveBuildFromVersion(appId: string | number, version: string): Promise<string | null> {
@@ -287,8 +311,7 @@ export async function resolveBuildFromVersion(appId: string | number, version: s
   }
 
   try {
-    const details = await getSteamAppDetails(appId);
-    const builds = details.builds || [];
+    const builds = await getSteamDbBuilds(appId);
     // 1) Prefer explicit version field match
     let byField = builds.find(b => (b.version || '').toLowerCase() === normalized.toLowerCase());
     if (byField?.build_id) return byField.build_id;
@@ -325,8 +348,7 @@ export async function resolveVersionFromBuild(appId: string | number, buildId: s
   const target = String(buildId).trim();
   if (!target) return null;
   try {
-    const details = await getSteamAppDetails(appId);
-    const builds = details.builds || [];
+    const builds = await getSteamDbBuilds(appId);
     const found = builds.find(b => String(b.build_id) === target);
     if (!found) return null;
     if (found.version) return normalizeVersionString(found.version);
@@ -348,8 +370,7 @@ export async function resolvePubTimestampFromBuild(appId: string | number, build
   if (!target) return null;
 
   try {
-    const details = await getSteamAppDetails(appId);
-    const builds = details.builds || [];
+    const builds = await getSteamDbBuilds(appId);
     const found = builds.find(b => String(b.build_id) === target);
     if (!found) return null;
 
@@ -391,22 +412,8 @@ export async function resolveLatestPubTimestamp(appId: string | number): Promise
   if (!appId) return null;
 
   try {
-    const details = await getSteamAppDetails(appId);
-
-    if (details.latest_build) {
-      if (typeof details.latest_build.pub_timestamp === 'number' && Number.isFinite(details.latest_build.pub_timestamp)) {
-        return details.latest_build.pub_timestamp;
-      }
-
-      if (details.latest_build.published_at) {
-        const parsedLatest = new Date(details.latest_build.published_at).getTime();
-        if (Number.isFinite(parsedLatest)) {
-          return parsedLatest;
-        }
-      }
-    }
-
-    const builds = details.builds || [];
+    // Builds come back newest-first, so the first item is the latest build.
+    const builds = await getSteamDbBuilds(appId);
     for (const build of builds) {
       if (typeof build.pub_timestamp === 'number' && Number.isFinite(build.pub_timestamp)) {
         return build.pub_timestamp;
@@ -754,13 +761,25 @@ export function buildSteamSearchQueryVariants(query: string): string[] {
 }
 
 /**
+ * A release group we don't know by name, e.g. "-KaOs" or "-voices38".
+ *
+ * Case-sensitive on purpose: capitalisation is all that separates a group from
+ * the second half of a hyphenated name. A group has two or more capitals or
+ * mixes letters with digits; "Spider-Man" and "Half-Life" do neither. Titles
+ * must therefore not be lowercased until after this has run.
+ *
+ * Mirrored in backend/app/clean_title.py; change both together.
+ */
+const SCENE_GROUP_SUFFIX =
+  /-(?=[A-Za-z0-9]*(?:[A-Z][A-Za-z0-9]*[A-Z]|[A-Za-z]\d|\d[A-Za-z]))[A-Za-z0-9]{3,}(?=\s|$)/g;
+
+/**
  * Public function to clean and normalize game titles
  * @param title - Raw game title to clean
  * @returns Cleaned and normalized title
  */
 export function cleanGameTitle(title: string): string {
   return decodeHtmlEntities(title)
-    .toLowerCase()
     // Remove DODI-style leading post number prefix (e.g. "2276- Sniper Elite 5")
     .replace(/^\d+[-–—]\s*/, '')
     // Remove comprehensive piracy/release tags first - most common scene groups
@@ -846,12 +865,12 @@ export function cleanGameTitle(title: string): string {
     .replace(/\s*\+\s*[^+]*$/gi, '') // Remove everything after the first + symbol
     .replace(/\s*\+\s*/g, ' ') // Replace remaining + with spaces
     
-    // Remove scene groups - comprehensive pattern matching
-    .replace(/-[A-Z0-9]{3,}$/gi, '') // Scene groups at end like -RUNE, -TENOKE
-    .replace(/-[A-Z0-9]{3,}\s/gi, ' ') // Scene groups in middle
-    .replace(/\b[A-Z0-9]{3,}-$/gi, '') // Alternative scene group format
+    // Remove scene groups. Known ones were stripped by name above, which leaves
+    // a bare "-" that the dash normalisation below takes care of.
+    .replace(SCENE_GROUP_SUFFIX, '')
     .replace(/\[(CODEX|PLAZA|SKIDROW|EMPRESS|FITGIRL|DODI|RUNE|TENOKE|CPY|ALI213|3DM|RELOADED|RAZOR1911|PROPHET|HOODLUM|FAIRLIGHT|SIMPLEX|DARKZER0|CHRONOS|FLT|UNLEASHED|DEVIANCE|VITALITY|OUTLAWS|TINYISO)\]/gi, '') // Bracketed scene groups
     .replace(/\([A-Z0-9]{3,}\)/gi, '') // Parenthetical scene groups     
+    .toLowerCase()
     
     // Remove trademark symbols
     .replace(/[®™©]/g, '')
@@ -860,7 +879,8 @@ export function cleanGameTitle(title: string): string {
     // This preserves actual words like "beast" while removing version patterns.
     // Must handle letter+digit combos like "f12" left over from "v0.4.1f12" if the main
     // version regex missed them (shouldn't happen now, but kept as safety net).
-    .replace(/\s+v?\d+(\.\d+)*[a-z]\d*(?=\s|$)/gi, '') // Remove version patterns ending with letter+optional digits like "v1.2.3f12"
+    // k and x are excluded: "2K27", "5K" and "2x2" are names, not versions.
+    .replace(/\s+v?\d+(\.\d+)*[a-jl-wyz]\d*(?=\s|$)/gi, '') // Remove version patterns ending with letter+optional digits like "v1.2.3f12"
     .replace(/(?<=\s|^)v[a-h]\d*(?=\s|$)/gi, '') // Remove standalone version letters like "va", "vf12" etc
     .replace(/(?<=\d\s+)[a-h]\d*(?=\s|$)/gi, '') // Remove version letter+digits that follow numbers like "1 f12"
     
@@ -984,7 +1004,6 @@ export function calculateGamePriority(title: string, preferRepacks: boolean = fa
  */
 export function cleanGameTitlePreserveEdition(title: string): string {
   return decodeHtmlEntities(title)
-    .toLowerCase()
     // Remove DODI-style leading post number prefix (e.g. "2276- Sniper Elite 5")
     .replace(/^\d+[-–—]\s*/, '')
     // Remove comprehensive piracy/release tags first - most common scene groups
@@ -1067,8 +1086,8 @@ export function cleanGameTitlePreserveEdition(title: string): string {
     .replace(/\([^)]*\)/g, '')     
     
     // Remove scene groups
-    .replace(/-[A-Z0-9]{3,}$/gi, '') // Scene groups at end like -RUNE, -TENOKE
-    .replace(/-[A-Z0-9]{3,}\s/gi, ' ') // Scene groups in middle     
+    .replace(SCENE_GROUP_SUFFIX, '')
+    .toLowerCase()
     
     // Remove trademark symbols
     .replace(/[®™©]/g, '')
@@ -1187,7 +1206,10 @@ export function calculateGameSimilarity(title1: string, title2: string): number 
 
   const clean1 = cleanTitle(title1);
   const clean2 = cleanTitle(title2);
-  
+
+  // A title that cleans to nothing would otherwise be a substring of every other.
+  if (!clean1 || !clean2) return 0;
+
   if (clean1 === clean2) return 1.0;
   
   // Enhanced normalization for better matching

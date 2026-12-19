@@ -125,6 +125,11 @@ _PERSIST_COOKIE_SESSIONS = {
 }
 
 
+# Solver that last got through, per session, so a site FlareSolverr can no
+# longer pass (skidrow) doesn't wait out its timeout on every request.
+_PREFERRED_SOLVER: dict[str, str] = {}
+
+
 async def solve_with_fallback(url: str, session: str = "default") -> FetchResult | None:
     """Try each configured solver until one returns a usable (non-challenge)
     response. FlareSolverr is tried first (it handles our API/RSS endpoints, e.g.
@@ -135,6 +140,10 @@ async def solve_with_fallback(url: str, session: str = "default") -> FetchResult
         candidate = (candidate or "").strip()
         if candidate and candidate not in bases:
             bases.append(candidate)
+    preferred = _PREFERRED_SOLVER.get(session)
+    if preferred in bases:
+        bases.remove(preferred)
+        bases.insert(0, preferred)
     last: FetchResult | None = None
     for base in bases:
         resp = await solve_via_flaresolverr(url, session=session, base_url=base)
@@ -143,6 +152,7 @@ async def solve_with_fallback(url: str, session: str = "default") -> FetchResult
             and resp.ok
             and not has_cloudflare_protection(resp.status, resp.content_type, resp.text)
         ):
+            _PREFERRED_SOLVER[session] = base
             return resp
         last = resp
     return last

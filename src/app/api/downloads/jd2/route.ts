@@ -9,7 +9,7 @@ import { getPostDetails } from '../../../../lib/gameapi';
 import {
   dispatchManualDownloadToJd2,
 } from '../../../../lib/jd2AutoDownloads';
-import { isJd2StatusConfigured } from '../../../../lib/jd2Client';
+import { isJd2StatusConfigured, JD2_UNAVAILABLE_MESSAGE } from '../../../../lib/jd2Client';
 import { isTorrentUrl, normalizeDownloadLinks, type DownloadLinkLike } from '../../../../lib/downloadLinks';
 import {
   buildFollowPostDownloadResponse,
@@ -38,6 +38,8 @@ type Jd2SendBody = {
   ignoreHostPriority?: boolean;
   /** Tracked game to file the job under, when the caller already knows it. */
   trackedGameId?: string;
+  /** The post's other links, so a hand-picked send can fail over to them. */
+  fallbackLinks?: DownloadLinkLike[];
 };
 
 export async function POST(req: NextRequest) {
@@ -68,8 +70,8 @@ export async function POST(req: NextRequest) {
     if (!isJd2StatusConfigured()) {
       return NextResponse.json(
         {
-          error: 'JDownloader is not configured on this server.',
-          hint: 'Set MYJD_EMAIL and MYJD_PASSWORD, or JD2_API_URL as a fallback.',
+          error: 'JDownloader is turned off on this server.',
+          hint: `Set JD2_LOCAL_ENABLED=true. ${JD2_UNAVAILABLE_MESSAGE}`,
         },
         { status: 503 },
       );
@@ -78,14 +80,14 @@ export async function POST(req: NextRequest) {
     const suppliedLinks = normalizeDownloadLinks(body.downloadLinks);
     const ignoreHostPriority = body.ignoreHostPriority === true;
 
-    // Torrents are qBittorrent's job: JD2 cannot act on a magnet, and would
+    // Torrents are unsupported: JD2 cannot act on a magnet, and would
     // fetch a .torrent URL as a plain file. Rejecting here rather than relying
     // on the UI to hide the button means the request cannot silently no-op.
     if (suppliedLinks.length > 0 && suppliedLinks.every(link => isTorrentUrl(link.url, link.type, link.service))) {
       return NextResponse.json(
         {
           error: 'JDownloader cannot take magnet or .torrent links.',
-          hint: 'Send those to qBittorrent instead.',
+          hint: 'Pick a direct hoster link instead.',
           outcome: 'wrong_downloader',
         },
         { status: 422 },
@@ -168,9 +170,12 @@ export async function POST(req: NextRequest) {
       trackedGameId,
       gameTitle: title,
       version: (body.version || '').trim() || undefined,
-      gameLink: gameLink || postId,
+      // Identifies the job when the game isn't tracked, so prefer the post URL
+      // and fall back to a site-qualified post id.
+      gameLink: gameLink || (siteType && postId ? `${siteType}_${postId}` : postId),
       downloadLinks: links,
       ignoreHostPriority,
+      fallbackLinks: normalizeDownloadLinks(body.fallbackLinks),
     });
 
     if (!result.ok) {

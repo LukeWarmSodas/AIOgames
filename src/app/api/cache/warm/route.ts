@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { selfUrl } from '../../../../lib/selfUrl';
 import logger from '../../../../utils/logger';
 import { clearGameApiCache } from '../../../../lib/gameapi';
 
@@ -9,7 +10,7 @@ export const maxDuration = 120;
 async function clearLocalCache() {
   try {
     // Clear the in-memory cache in the recent games endpoint
-    const response = await fetch(process.env.NEXTAUTH_URL + '/api/cache/clear', {
+    const response = await fetch(`${selfUrl()}/api/cache/clear`, {
       method: 'POST'
     });
     return response.ok;

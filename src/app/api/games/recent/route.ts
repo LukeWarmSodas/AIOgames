@@ -12,10 +12,119 @@ import {
   runAutoRecovery,
   triggerReverify,
 } from '../../../../lib/recentUploadsState';
-import { fetchCsrinRecent } from '../../../../lib/gameapi/helpers.js';
+import { resolveSteamAppIdsBatch } from '../../../../utils/steamAppIdResolver';
+import { resolveIGDBImage } from '../../../../utils/igdb';
+import { cleanGameTitle } from '../../../../utils/steamApi';
 
 // Allow up to 2 minutes for initial data fetch (scraping multiple sites via FlareSolverr)
 export const maxDuration = 120;
+
+// cs.rin.ru recent uploads are served by the Python backend (it owns the forum
+// login + rinDark parsing). Reached server-to-server on the unpublished backend
+// port with the shared internal key — same handoff the middleware uses.
+const BACKEND_URL = (process.env.BACKEND_INTERNAL_URL || 'http://aiogames-backend:8000').replace(/\/+$/, '');
+const INTERNAL_KEY = process.env.INTERNAL_API_SECRET || '';
+
+async function fetchCsrinRecentFromBackend(refresh = false): Promise<Game[]> {
+  if (!INTERNAL_KEY) return [];
+  try {
+    const url = `${BACKEND_URL}/api/games/csrin-recent${refresh ? '?refresh=true' : ''}`;
+    const res = await fetch(url, {
+      headers: { 'x-aio-internal-key': INTERNAL_KEY },
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      console.warn(`[recent] backend csrin-recent returned ${res.status}`);
+      return [];
+    }
+    const data = await res.json();
+    return Array.isArray(data?.results) ? (data.results as Game[]) : [];
+  } catch (err) {
+    console.warn('[recent] backend csrin-recent fetch failed:', err);
+    return [];
+  }
+}
+
+// csrin posts arrive with clean titles but no Steam AppID / cover image (the
+// forum has neither). The home grid hides games without an AppID by default, so
+// resolve AppID + IGDB cover here — synchronously, so csrin cards are complete
+// on first paint instead of relying on the background pass that only enriches
+// the Node cache. The cache is keyed on the post set (their ids), so when the
+// backend returns a different set — a new/updated release — we re-enrich
+// immediately instead of masking it behind a timer; the TTL just caps how long
+// an unchanged set is reused.
+const CSRIN_ENRICH_TTL_MS = 15 * 60 * 1000;
+let csrinEnrichCache: { key: string; results: Game[]; timestamp: number } | null = null;
+
+function csrinSetKey(posts: Game[]): string {
+  // Forum updates often edit an existing post in place. Its phpBB post ID is
+  // stable, but the build label and hoster links change; include those fields
+  // so a forced backend refresh cannot be hidden by this enrichment cache.
+  return posts.map((p) => JSON.stringify({
+    id: String(p.id ?? ''),
+    title: String(p.originalTitle || p.title || ''),
+    releaseLabel: String(p.csrinReleaseLabel || ''),
+    fullTitle: String(p.csrinFullTitle || ''),
+    onlineFix: Boolean(p.csrinOnlineFix),
+    links: Array.isArray(p.downloadLinks)
+      ? p.downloadLinks.map((link) => String(link?.url || '')).sort()
+      : [],
+  })).sort().join('|');
+}
+
+async function enrichCsrinResults(posts: Game[]): Promise<Game[]> {
+  if (posts.length === 0) return posts;
+  const key = csrinSetKey(posts);
+  if (
+    csrinEnrichCache
+    && csrinEnrichCache.key === key
+    && Date.now() - csrinEnrichCache.timestamp < CSRIN_ENRICH_TTL_MS
+  ) {
+    return csrinEnrichCache.results;
+  }
+  try {
+    const titles = posts.map(p => (p.originalTitle || p.title || '') as string);
+    const appIdMap = await resolveSteamAppIdsBatch(titles, 6);
+
+    // Resolve IGDB covers with a small worker pool (not Promise.all): the feed
+    // now scans many more threads, and firing 20+ IGDB requests at once trips
+    // its rate limiter. Dedupe by clean title so repeated names resolve once.
+    const cleanTitles = Array.from(new Set(
+      posts
+        .filter(p => !p.image)
+        .map(p => cleanGameTitle((p.originalTitle || p.title || '') as string).trim())
+        .filter(Boolean)
+    ));
+    const imageMap = new Map<string, string>();
+    let cursor = 0;
+    const IMAGE_CONCURRENCY = 3;
+    await Promise.all(Array.from({ length: IMAGE_CONCURRENCY }, async () => {
+      while (cursor < cleanTitles.length) {
+        const clean = cleanTitles[cursor++];
+        const img = await resolveIGDBImage(clean);
+        if (img) imageMap.set(clean, img);
+      }
+    }));
+
+    const enriched = posts.map((p) => {
+      const rawTitle = (p.originalTitle || p.title || '') as string;
+      const appId = appIdMap.get(rawTitle) || undefined;
+      const image = (p.image as string | undefined)
+        || imageMap.get(cleanGameTitle(rawTitle).trim())
+        || undefined;
+      return {
+        ...p,
+        ...(appId ? { appid: appId } : {}),
+        ...(image ? { image } : {}),
+      } as Game;
+    });
+    csrinEnrichCache = { key, results: enriched, timestamp: Date.now() };
+    return enriched;
+  } catch (err) {
+    console.warn('[recent] csrin enrichment failed:', err);
+    return posts;
+  }
+}
 
 function buildStatsHeader(stats: Record<string, SiteStat>): string {
   return JSON.stringify(
@@ -47,6 +156,21 @@ export async function GET(request: NextRequest) {
     // unverified game gets another IGDB/Steam attempt on this request's
     // background enrichment cycle.
     const forceReverify = searchParams.get('reverify') === 'true';
+
+    // Kick off the csrin fetch+enrich now so it overlaps the (possibly slow)
+    // skidrow scrape below instead of running after it — the two are
+    // independent, so this makes the cold/refresh cost max(skidrow, csrin)
+    // rather than the sum, keeping us under the reverse-proxy timeout. Capped at
+    // a budget so a slow scan can't 504 the whole response; skidrow still
+    // returns and csrin fills in on the next load. `refresh=true` re-scans the
+    // forum (the home Refresh button); otherwise the backend serves its cache.
+    const wantsCsrin = siteList.length === 0 || siteList.includes('csrin');
+    const csrinPromise: Promise<Game[]> = wantsCsrin
+      ? Promise.race([
+          (async () => enrichCsrinResults(await fetchCsrinRecentFromBackend(forceRefresh)))(),
+          new Promise<Game[]>((resolve) => setTimeout(() => resolve([]), 35_000)),
+        ]).catch(() => [])
+      : Promise.resolve([]);
 
     const now = Date.now();
     let results: Game[];
@@ -95,20 +219,17 @@ export async function GET(request: NextRequest) {
       finalResults = results.filter((game: Game) => wanted.has(game.siteType));
     }
 
-    // cs.rin.ru is never in the all-sites cache (fetchRecentFromSite skips
-    // it to keep periodic refreshes from constantly hitting the forum's
-    // bot login). When the user explicitly clicks the csrin chip though,
-    // fetch the latest threads from the Game Releases subforum on-demand
-    // and prepend them. fetchCsrinRecent has its own 15-min cache so
-    // repeat clicks don't re-hit the forum.
-    if (siteList.includes('csrin')) {
-      try {
-        const csrinResults = (await fetchCsrinRecent()) as Game[];
-        if (csrinResults.length > 0) {
-          finalResults = [...csrinResults, ...finalResults];
-        }
-      } catch (err) {
-        console.warn('[recent] cs.rin.ru recent fetch failed:', err);
+    // cs.rin.ru is never in the Node all-sites cache (fetchRecentFromSite skips
+    // it). Its recent releases come from the Python backend, which logs into the
+    // forum, scans the Game Releases subforum for link-bearing posts, and caches
+    // for 15 min so repeat loads stay cheap. Show them in the default feed and
+    // whenever csrin is explicitly selected — but not when the user has filtered
+    // to other specific sites.
+    if (wantsCsrin) {
+      // Started above, concurrent with the skidrow scrape; await it here.
+      const csrinResults = await csrinPromise;
+      if (csrinResults.length > 0) {
+        finalResults = [...csrinResults, ...finalResults];
       }
     }
 

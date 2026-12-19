@@ -5,6 +5,7 @@ import { getLocalProfile } from './localProfile';
 import { getLibraryRoots } from './libraryConfig';
 import { runLibraryScan } from './libraryScanner';
 import logger from '../utils/logger';
+import { processSingleton } from './processSingleton';
 
 function envFlag(name: string, defaultValue: boolean): boolean {
   const raw = process.env[name];
@@ -17,8 +18,18 @@ function envMilliseconds(name: string, fallback: number, minimum: number): numbe
   return Number.isFinite(parsed) && parsed >= minimum ? parsed : fallback;
 }
 
+/**
+ * Files still being written by JD2 or a converter. They change every moment,
+ * and each change would push the settle timer back, so no scan would ever run
+ * while something downloads. The finished file's rename still triggers one.
+ */
+function isUnfinishedFile(name: string | null): boolean {
+  return /\.(?:part|partial|tmp)$/i.test(name || '');
+}
+
 async function directorySignature(root: string): Promise<string> {
-  const entries = await fsPromises.readdir(root, { withFileTypes: true });
+  const entries = (await fsPromises.readdir(root, { withFileTypes: true }))
+    .filter(entry => !isUnfinishedFile(entry.name));
   const rows = await Promise.all(entries.map(async entry => {
     try {
       const stat = await fsPromises.stat(path.join(root, entry.name));
@@ -75,7 +86,9 @@ class LibraryWatcher {
   private openWatcher(root: string): void {
     if (this.watchers.has(root)) return;
     try {
-      const watcher = fs.watch(root, () => this.scheduleScan(`filesystem change in ${root}`));
+      const watcher = fs.watch(root, (_event, name) => {
+        if (!isUnfinishedFile(name)) this.scheduleScan(`filesystem change in ${root}`);
+      });
       watcher.on('error', error => {
         logger.warn(`Library filesystem watcher error for ${root}; polling remains active:`, error);
         watcher.close();
@@ -139,4 +152,4 @@ class LibraryWatcher {
   }
 }
 
-export const libraryWatcher = new LibraryWatcher();
+export const libraryWatcher = processSingleton('libraryWatcher', () => new LibraryWatcher());

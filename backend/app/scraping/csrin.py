@@ -66,8 +66,10 @@ CSRIN_RECENT_FORUM_ID = os.environ.get("CSRIN_RECENT_FORUM_ID", "22")
 # The background warmer uses this same cadence. Keep the forum scan quiet by
 # default; callers can still request an explicit manual refresh.
 CSRIN_RECENT_TTL_MS = _env_int("CSRIN_RECENT_TTL_MINUTES", 180) * 60 * 1000
+# Uploaders whose posts are clean Steam files with direct links, admitted
+# without a CSF marker.
 CSRIN_CSF_AUTHOR_IDS = tuple(
-    value.strip() for value in os.environ.get("CSRIN_CSF_AUTHOR_IDS", "1883392").split(",") if value.strip()
+    value.strip() for value in os.environ.get("CSRIN_CSF_AUTHOR_IDS", "1883392,3910470").split(",") if value.strip()
 )
 # These uploaders are useful discovery sources but do not exclusively post clean
 # Steam files, so their posts still need an explicit CSF marker to be admitted.
@@ -98,6 +100,17 @@ _maintained_link_users: set[str] = _seed("CSRIN_MAINTAINED_LINK_USERS") or {"tit
 def set_reliable_posters(names) -> None:
     global _reliable
     _reliable = {str(n).strip().lower() for n in (names or []) if str(n).strip()}
+
+
+# Env/built-in baseline; set_direct_authors adds the admin-managed IDs on top.
+_DIRECT_AUTHOR_BASELINE = CSRIN_CSF_AUTHOR_IDS
+
+
+def set_direct_authors(ids) -> None:
+    """Direct-link uploaders: baseline plus IDs added from the admin settings."""
+    global CSRIN_CSF_AUTHOR_IDS
+    extra = [str(i).strip() for i in (ids or []) if str(i).strip().isdigit()]
+    CSRIN_CSF_AUTHOR_IDS = tuple(dict.fromkeys([*_DIRECT_AUTHOR_BASELINE, *extra]))
 
 
 def set_untrusted_posters(names) -> None:
@@ -736,6 +749,16 @@ _RELEASE_LABEL_PATTERNS = [
 ]
 
 
+# A scene-style release name, e.g. "ACE.COMBAT.8.WINGS.OF.THEVE-voices38":
+# dotted words and a group suffix, at least two dots so prose doesn't match.
+_SCENE_RELEASE_RE = re.compile(r"\b([A-Za-z0-9][A-Za-z0-9]*(?:\.[A-Za-z0-9]+){2,}-[A-Za-z0-9]{2,})\b")
+
+
+def _scene_release_name(text: str) -> str:
+    m = _SCENE_RELEASE_RE.search(text)
+    return m.group(1) if m else ""
+
+
 def _extract_release_label(text: str) -> str:
     # Some CSF uploaders abbreviate Steam build IDs as `b24962804`. Normalize
     # that shorthand so the shared version tracking code receives `Build ...`.
@@ -867,15 +890,23 @@ def parse_linked_posts(
             # The Forum 22 bot's build is valid fallback metadata for a regular
             # single-title opener, never for a multi-title container.
             label = _extract_release_label(text) or (content_sharing_label if len(sections) == 1 else "")
-            if not label and not content_sharing_updated_at:
+            # Direct-list uploaders post in all sorts of formats. Any post of
+            # theirs with a real link counts: label it with a version/build,
+            # else a scene release name, else nothing (the thread title).
+            if not label and trusted_csf_source:
+                label = _scene_release_name(text)
+            if not label and not content_sharing_updated_at and not trusted_csf_source:
                 continue
             link_blob = " ".join((l.get("url", "") + " " + l.get("text", "")) for l in links)
             csf = bool(trusted_csf_source or content_sharing_updated_at or _CSF_RE.search(text) or _CSF_RE.search(link_blob))
             if not csf:
                 continue
             if (
-                _NON_CSF_RELEASE_RE.search(text)
-                or _NON_CSF_RELEASE_RE.search(link_blob)
+                # The user chose to follow direct-list uploaders whatever they
+                # post, so the clean-Steam-files filter is not applied to them.
+                (not trusted_csf_source and (
+                    _NON_CSF_RELEASE_RE.search(text) or _NON_CSF_RELEASE_RE.search(link_blob)
+                ))
                 or _ONLINE_FIX_RE.search(text)
                 or _ONLINE_FIX_RE.search(link_blob)
             ):
@@ -1102,7 +1133,7 @@ async def _fetch_csf_author_posts(
     results: list[dict] = []
     author_sources = [
         *( (author_id, True) for author_id in CSRIN_CSF_AUTHOR_IDS ),
-        *( (author_id, False) for author_id in CSRIN_CSF_CANDIDATE_AUTHOR_IDS ),
+        *( (author_id, False) for author_id in CSRIN_CSF_CANDIDATE_AUTHOR_IDS if author_id not in CSRIN_CSF_AUTHOR_IDS ),
     ]
     for author_id, trusted_csf_source in author_sources:
         from urllib.parse import urlencode

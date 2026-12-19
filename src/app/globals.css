@@ -3,117 +3,92 @@
 @tailwind utilities;
 
 :root {
-  --background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+  --background: #f8fafc;
   --foreground: #1e293b;
-  --card-bg: rgba(255, 255, 255, 0.8);
-  --glass-border: rgba(255, 255, 255, 0.2);
-  --shadow-color: rgba(59, 130, 246, 0.1);
+  --card-bg: rgba(255, 255, 255, 0.9);
+  --glass-border: rgba(15, 23, 42, 0.08);
+  --shadow-color: rgba(15, 23, 42, 0.08);
 }
 
 .dark {
-  --background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-  --foreground: #f8fafc;
-  --card-bg: rgba(30, 41, 59, 0.8);
-  --glass-border: rgba(255, 255, 255, 0.1);
-  --shadow-color: rgba(59, 130, 246, 0.2);
+  --background: #0f172a;
+  --foreground: #f1f5f9;
+  --card-bg: rgba(30, 41, 59, 0.85);
+  --glass-border: rgba(255, 255, 255, 0.08);
+  --shadow-color: rgba(0, 0, 0, 0.35);
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Inter, system-ui, sans-serif;
   min-height: 100vh;
   position: relative;
 }
 
-/* Add subtle background pattern */
-body::before {
-  content: '';
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-image: url("data:image/svg+xml,<svg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'><g fill='none' fill-rule='evenodd'><g fill='%233b82f6' fill-opacity='0.03'><circle cx='30' cy='30' r='2'/></g></g></svg>");
-  pointer-events: none;
-  z-index: -1;
-}
-
-/* Enhanced component styles with glass morphism and vibrant colors */
+/* Polished glass: solid slate surfaces, one blue accent, no hover zoom. */
 .game-card {
-  @apply bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 border border-white/20 dark:border-white/10 hover:scale-[1.02] hover:border-primary-300/50 dark:hover:border-primary-500/30;
-  box-shadow: 0 10px 25px -5px var(--shadow-color), 0 8px 10px -6px var(--shadow-color);
-}
-
-.game-card:hover {
-  box-shadow: 0 20px 40px -10px var(--shadow-color), 0 15px 20px -10px var(--shadow-color);
+  @apply bg-white/90 dark:bg-slate-800/85 backdrop-blur-sm rounded-2xl border border-slate-200 dark:border-white/10 transition-colors duration-200 hover:border-primary-300 dark:hover:border-primary-500/40;
+  box-shadow: 0 8px 24px -12px var(--shadow-color);
 }
 
 .btn-primary {
-  @apply bg-gradient-to-r from-primary-500 to-accent-500 hover:from-primary-600 hover:to-accent-600 text-white font-medium py-2.5 px-5 rounded-lg shadow-lg hover:shadow-xl transition-all duration-200 hover:scale-105 border border-primary-400/30;
+  @apply bg-primary-500 hover:bg-primary-600 text-white font-semibold py-2.5 px-5 rounded-xl transition-colors duration-200 border border-primary-400/40;
 }
 
 .btn-secondary {
-  @apply bg-gradient-to-r from-slate-500 to-slate-600 hover:from-slate-600 hover:to-slate-700 text-white font-medium py-2.5 px-5 rounded-lg shadow-lg hover:shadow-xl transition-all duration-200 hover:scale-105;
+  @apply bg-slate-600 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 text-white font-semibold py-2.5 px-5 rounded-xl transition-colors duration-200;
 }
 
 .btn-success {
-  @apply bg-gradient-to-r from-success-500 to-success-600 hover:from-success-600 hover:to-success-700 text-white font-medium py-2.5 px-5 rounded-lg shadow-lg hover:shadow-xl transition-all duration-200 hover:scale-105;
+  @apply bg-success-600 hover:bg-success-700 text-white font-semibold py-2.5 px-5 rounded-xl transition-colors duration-200;
 }
 
 .btn-warning {
-  @apply bg-gradient-to-r from-warning-500 to-warning-600 hover:from-warning-600 hover:to-warning-700 text-white font-medium py-2.5 px-5 rounded-lg shadow-lg hover:shadow-xl transition-all duration-200 hover:scale-105;
+  @apply bg-warning-400 hover:bg-warning-500 text-stone-900 font-semibold py-2.5 px-5 rounded-xl transition-colors duration-200;
 }
 
 .btn-glass {
-  @apply bg-white/10 dark:bg-white/5 backdrop-blur-sm border border-white/20 dark:border-white/10 hover:bg-white/20 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 font-medium py-2.5 px-5 rounded-lg shadow-lg hover:shadow-xl transition-all duration-200 hover:scale-105;
+  @apply bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-primary-300 dark:hover:border-primary-500/40 text-slate-700 dark:text-slate-200 font-medium py-2.5 px-5 rounded-xl transition-colors duration-200;
 }
 
 .dropdown-menu {
-  @apply bg-white/90 dark:bg-slate-800/90 backdrop-blur-md border border-white/20 dark:border-white/10 rounded-xl shadow-xl;
+  @apply bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl;
 }
 
 .card-gradient {
-  @apply bg-gradient-to-br from-white/80 to-slate-50/80 dark:from-slate-800/80 dark:to-slate-900/80 backdrop-blur-sm;
+  @apply bg-white/90 dark:bg-slate-800/80 backdrop-blur-sm;
 }
 
 .nav-glass {
-  @apply bg-white/80 dark:bg-slate-800/80 backdrop-blur-md border-b border-white/20 dark:border-white/10;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
+  @apply bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800;
 }
 
-/* Custom glass input styles */
 .input-glass {
-  @apply bg-white/70 dark:bg-slate-800/70 backdrop-blur-sm border border-white/30 dark:border-white/20 rounded-lg focus:ring-2 focus:ring-primary-500/50 focus:border-primary-400/50 transition-all duration-200;
+  @apply bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary-500/50 focus:border-primary-400/50 transition-colors duration-200;
 }
 
-/* Animated gradient backgrounds */
+/* Page background: flat slate (the animated gradient is gone). */
 .bg-hero {
-  background: linear-gradient(135deg, 
-    theme('colors.primary.50') 0%, 
-    theme('colors.accent.50') 25%, 
-    theme('colors.purple.50') 50%, 
-    theme('colors.primary.50') 75%, 
-    theme('colors.accent.50') 100%);
-  background-size: 400% 400%;
-  animation: gradientShift 8s ease infinite;
+  background: theme('colors.slate.50');
 }
 
 .dark .bg-hero {
-  background: linear-gradient(135deg, 
-    theme('colors.slate.900') 0%, 
-    theme('colors.primary.900') 25%, 
-    theme('colors.purple.900') 50%, 
-    theme('colors.slate.900') 75%, 
-    theme('colors.accent.900') 100%);
-  background-size: 400% 400%;
-  animation: gradientShift 8s ease infinite;
+  background: theme('colors.slate.900');
 }
 
-@keyframes gradientShift {
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
+/* Filter chips on the Library page. */
+.chip {
+  @apply inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-full text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-primary-300 dark:hover:border-primary-500/40 transition-colors;
+}
+
+.chip-active {
+  @apply bg-primary-500 dark:bg-primary-500 border-primary-500 dark:border-primary-500 text-white dark:text-white;
+}
+
+/* Status pills that sit on top of a cover. */
+.status-pill {
+  @apply inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold leading-5 shadow-sm;
 }
 
 /* Status badges with enhanced styling */
@@ -144,7 +119,7 @@ body::before {
 }
 
 ::-webkit-scrollbar-thumb {
-  @apply bg-primary-300/60 dark:bg-primary-600/60 rounded-lg hover:bg-primary-400/80 dark:hover:bg-primary-500/80;
+  @apply bg-slate-300 dark:bg-slate-600 rounded-lg hover:bg-slate-400 dark:hover:bg-slate-500;
 }
 
 /* Smooth loading animations */
@@ -164,7 +139,7 @@ body::before {
 
 /* Utility classes */
 .text-gradient {
-  @apply bg-gradient-to-r from-primary-600 to-accent-600 dark:from-primary-400 dark:to-accent-400 bg-clip-text text-transparent;
+  @apply text-primary-600 dark:text-primary-400;
 }
 
 .shadow-glow {

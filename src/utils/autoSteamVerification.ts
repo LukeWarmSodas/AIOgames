@@ -155,16 +155,16 @@ export async function autoVerifyWithSteamLadderForTrack(
 
   const stages: Array<{ query: string; threshold: number }> = [
     { query: primary, threshold: 0.85 },
+    // Lower thresholds used to be tried next, and accepted games that only
+    // shared a word or two with the title.
     { query: cleaned, threshold: 0.8 },
-    { query: cleaned, threshold: 0.72 },
-    { query: cleaned, threshold: 0.65 },
   ];
 
   const cc = (clientCleanedTitle || '').trim();
   if (cc) {
     const ccNorm = cleanGameTitle(cc);
     if (ccNorm && ccNorm !== cleaned) {
-      stages.push({ query: ccNorm, threshold: 0.72 });
+      stages.push({ query: ccNorm, threshold: 0.8 });
     }
   }
 
@@ -244,6 +244,10 @@ function calculateConfidence(searchTitle: string, steamGame: SteamGameResult): n
       confidence = Math.max(confidence, 0.92);
     }
   }
+
+  // Popularity only breaks ties between good matches; it must never carry a
+  // poor title match over the threshold.
+  if (confidence < 0.8) return confidence;
 
   if (steamGame.developers && steamGame.developers.length > 0) {
     confidence += 0.05;
