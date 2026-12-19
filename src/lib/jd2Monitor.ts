@@ -53,16 +53,28 @@ function hostBlockedReason(statusText: string): boolean {
   return /premium only|only for premium|premium account|blocked by cloudflare|site-protection|ip (?:is )?blocked|ip address (?:is )?blocked|banned/i.test(statusText);
 }
 
-function classifyDownload(pkg: Jd2Package, links: Jd2Link[], stalled: boolean): DownloadState {
+function saysDone(status?: string): boolean {
+  return /\b(finished|complete|completed|downloaded)\b/i.test(status || '');
+}
+
+export function classifyDownload(pkg: Jd2Package, links: Jd2Link[], stalled: boolean): DownloadState {
   const statusText = [pkg.status, ...links.map(link => link.status)].join(' ').toLowerCase();
   const loadedBytes = Math.max(Number(pkg.bytesLoaded || 0), links.reduce((sum, link) => sum + Number(link.bytesLoaded || 0), 0));
   const totalBytes = Math.max(Number(pkg.bytesTotal || 0), links.reduce((sum, link) => sum + Number(link.bytesTotal || 0), 0));
   if (
     pkg.finished
     || (links.length > 0 && links.every(link => link.finished))
-    || (totalBytes > 0 && loadedBytes >= totalBytes)
-    || /\b(finished|complete|completed|downloaded)\b/.test(statusText)
+    || saysDone(pkg.status)
+    || (links.length > 0 && links.every(link => saysDone(link.status)))
   ) return 'completed';
+  // All bytes are in, but JD2 may still be checking the file, which keeps its
+  // .part name until then. That can take long on a busy disk, so it must not
+  // count as done (nothing to move or scan yet) nor as stalled.
+  if (totalBytes > 0 && loadedBytes >= totalBytes) {
+    const busy = pkg.running || links.some(link => link.running)
+      || /\b(?:crc|md5|sha\d*|hash)\b.*\brunning\b|checking|verifying/.test(statusText);
+    return busy ? 'downloading' : 'completed';
+  }
   if (/captcha|recaptcha|hcaptcha|cutcaptcha/.test(statusText)) return 'captcha';
   if (hostBlockedReason(statusText)) return 'error';
   if (/offline|file not found|not found|does not exist|404/.test(statusText)) return 'offline';
