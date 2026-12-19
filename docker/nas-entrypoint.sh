@@ -13,7 +13,8 @@ if [ -n "${JD2_DOWNLOAD_ROOT:-}" ] && [ ! -d "$JD2_DOWNLOAD_ROOT" ]; then
   unset JD2_DOWNLOAD_ROOT
 fi
 
-(cd /srv/backend && exec uvicorn app.main:app --host 127.0.0.1 --port 8000) &
+# The timeout stops a running DataNodes relay download from holding up shutdown.
+(cd /srv/backend && exec uvicorn app.main:app --host 127.0.0.1 --port 8000 --timeout-graceful-shutdown 3) &
 (cd /srv/web && PORT=3000 HOSTNAME=0.0.0.0 exec node server.js) &
 
 trap 'kill $(jobs -p) 2>/dev/null; wait; exit 0' TERM INT

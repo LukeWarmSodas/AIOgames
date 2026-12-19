@@ -101,8 +101,8 @@ async def cancel(session_id: str) -> dict:
 # fingerprint ("Blocked by Cloudflare Site-Protection") while Python's requests
 # get through. So JD2 downloads from this endpoint on 127.0.0.1 and the backend
 # fetches upstream, passing Range through so JD2 can resume and use chunks.
-# No internal key (JD2 can't send one); only loopback callers are served, and
-# only for files AIOgames resolved itself.
+# No internal key (JD2 can't send one); only loopback callers are served. After
+# a restart the direct link comes from disk, or is resolved again from the path.
 
 import httpx  # noqa: E402
 from fastapi import Request  # noqa: E402
@@ -126,11 +126,13 @@ def _http() -> httpx.AsyncClient:
     return _client
 
 
-async def _open_upstream(code: str, method: str, range_header: str | None) -> httpx.Response:
-    entry = dn.cached_direct(code)
-    if not entry:
-        raise HTTPException(404, "Unknown DataNodes file; send it from AIOgames again.")
-    direct = entry[1]
+async def _open_upstream(code: str, name: str, method: str, range_header: str | None) -> httpx.Response:
+    direct = dn.cached_direct(code)
+    if not direct:
+        try:
+            direct = await dn.refresh_direct(code, name)
+        except dn.DatanodesError as error:
+            raise HTTPException(502, str(error)) from error
     headers = {"User-Agent": "Mozilla/5.0", **({"Range": range_header} if range_header else {})}
     for attempt in range(2):
         request = _http().build_request(method, direct, headers=headers)
@@ -148,7 +150,7 @@ async def _open_upstream(code: str, method: str, range_header: str | None) -> ht
                 raise HTTPException(response.status_code, "DataNodes file server refused the download.")
         # The direct link expired (or never worked): get a new one and retry once.
         try:
-            direct = await dn.refresh_direct(code, stale=direct)
+            direct = await dn.refresh_direct(code, name, stale=direct)
         except dn.DatanodesError as error:
             raise HTTPException(502, str(error)) from error
     raise HTTPException(502, "DataNodes file server refused the download.")
@@ -160,7 +162,7 @@ async def relay(code: str, name: str, request: Request):
     # key; JD2 never does. Browsers must not reach this through the proxy.
     if request.headers.get("x-aio-internal-key") or not request.client or request.client.host not in ("127.0.0.1", "::1"):
         raise HTTPException(403, "Only the built-in JDownloader may use this.")
-    upstream = await _open_upstream(code, request.method, request.headers.get("range"))
+    upstream = await _open_upstream(code, name, request.method, request.headers.get("range"))
     headers = {k: v for k, v in upstream.headers.items() if k.lower() in _PASS_HEADERS}
     headers.setdefault("content-disposition", f'attachment; filename="{name}"')
     if request.method == "HEAD":

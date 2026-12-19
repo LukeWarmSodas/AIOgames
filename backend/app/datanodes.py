@@ -20,12 +20,15 @@ away by JD2, which runs in the same container.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
 import secrets
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import quote, unquote
 
 log = logging.getLogger("aiogames.datanodes")
 
@@ -96,9 +99,45 @@ class Session:
 
 
 _SESSIONS: dict[str, Session] = {}
-# DataNodes file code -> (page URL, latest direct link). Kept for the life of
-# the process so JD2 can reconnect and resume through the backend for hours.
+# DataNodes file code -> (page URL, latest direct link). Also kept on disk next
+# to JD2's own list, so a download JD2 resumes after a restart still works.
 _DIRECT: dict[str, tuple[str, str]] = {}
+_STORE = Path(os.environ.get("JD2_HOME", "/data/jd2")) / "aio-datanodes.json"
+_STORE_LIMIT = 500
+_store_loaded = False
+
+
+def _load_store() -> None:
+    global _store_loaded  # noqa: PLW0603
+    if _store_loaded:
+        return
+    _store_loaded = True
+    try:
+        saved = json.loads(_STORE.read_text(encoding="utf-8"))
+        for code, (page_url, direct) in saved.items():
+            _DIRECT.setdefault(str(code), (str(page_url), str(direct)))
+    except FileNotFoundError:
+        pass
+    except Exception as error:  # noqa: BLE001 - a bad file only costs a re-resolve
+        log.warning("Could not read %s: %s", _STORE, error)
+
+
+def _remember(url: str, direct: str) -> None:
+    _load_store()
+    code = _file_code(url)
+    _DIRECT.pop(code, None)  # re-insert last, so the oldest are dropped first
+    _DIRECT[code] = (url, direct)
+    while len(_DIRECT) > _STORE_LIMIT:
+        _DIRECT.pop(next(iter(_DIRECT)))
+    try:
+        _STORE.parent.mkdir(parents=True, exist_ok=True)
+        temp = _STORE.with_suffix(".tmp")
+        temp.write_text(json.dumps(_DIRECT), encoding="utf-8")
+        temp.replace(_STORE)
+    except OSError as error:
+        log.warning("Could not save %s: %s", _STORE, error)
+
+
 _REFRESH_LOCKS: dict[str, asyncio.Lock] = {}
 
 
@@ -118,25 +157,25 @@ def proxy_path(url: str) -> str:
     """Local path JD2 downloads from (see routers/datanodes.py): the backend
     fetches the file itself because Cloudflare in front of DataNodes' file
     servers blocks JD2's Java connection fingerprint."""
-    from urllib.parse import quote
-    return f"/api/datanodes/file/{_file_code(url)}/{quote(_file_name(url))}"
+    return f"/api/datanodes/file/{_file_code(url)}/{quote(unquote(_file_name(url)), safe='')}"
 
 
-def cached_direct(code: str) -> tuple[str, str] | None:
-    return _DIRECT.get(code.lower())
+def cached_direct(code: str) -> str | None:
+    _load_store()
+    entry = _DIRECT.get(code.lower())
+    return entry[1] if entry else None
 
 
-async def refresh_direct(code: str, stale: str | None = None) -> str:
+async def refresh_direct(code: str, name: str, stale: str | None = None) -> str:
     """Get a fresh direct link for a file (automatic only). Concurrent callers
-    share one browser run; a link newer than `stale` is reused."""
+    share one browser run; a link newer than `stale` is reused. The page URL is
+    rebuilt from the relay path when nothing is remembered about the file."""
+    _load_store()
     code = code.lower()
-    entry = _DIRECT.get(code)
-    if not entry:
-        raise DatanodesError("Unknown DataNodes file; send it from AIOgames again.")
     lock = _REFRESH_LOCKS.setdefault(code, asyncio.Lock())
     async with lock:
-        page_url, direct = _DIRECT[code]
-        if stale is not None and direct != stale:
+        page_url, direct = _DIRECT.get(code) or (f"https://datanodes.to/{code}/{quote(name, safe='')}", None)
+        if direct and direct != stale:
             return direct
         session = await start_session(page_url, "refresh", auto_only=True)
         await wait_for(session, AUTO_SECONDS + 120)
@@ -283,7 +322,7 @@ async def _run(session: Session) -> None:
         if not direct or is_datanodes_url(direct):
             raise DatanodesError("DataNodes did not hand over a file link.")
         session.page = None
-        _DIRECT[_file_code(session.url)] = (session.url, direct)
+        _remember(session.url, direct)
         session.set("resolved", direct_url=direct)
         log.info("Resolved DataNodes link %s", session.url)
     except DatanodesError as error:
