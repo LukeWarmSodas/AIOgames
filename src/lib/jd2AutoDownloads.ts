@@ -249,7 +249,7 @@ export async function performJd2Dispatch(
     sendWhenSolved(resolution.held, packageName, links => sendJd2Links({ packageName, links }));
 
     const waiting = resolution.held.length
-      ? ` Waiting for you to solve the DataNodes check for ${resolution.held.length} link(s) at /datanodes.`
+      ? ` Getting the DataNodes file for ${resolution.held.length} link(s); it goes to JDownloader when ready. If it needs you, solve it at /datanodes.`
       : '';
     return {
       ...base,

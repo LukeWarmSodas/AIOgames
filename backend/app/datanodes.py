@@ -76,6 +76,8 @@ class Session:
     needs_user_since: float = 0.0
     auto_only: bool = False  # fail instead of waiting for the user (re-resolving mid-download)
     page: object = None
+    launched: bool = False
+    launch_retries: int = 0
     changed: asyncio.Event = field(default_factory=asyncio.Event)
 
     def public(self) -> dict:
@@ -178,7 +180,7 @@ async def refresh_direct(code: str, name: str, stale: str | None = None) -> str:
         if direct and direct != stale:
             return direct
         session = await start_session(page_url, "refresh", auto_only=True)
-        await wait_for(session, AUTO_SECONDS + 120)
+        await wait_for(session, AUTO_SECONDS + 420)
         if session.status != "resolved":
             raise DatanodesError(session.error or "Could not refresh the DataNodes link.")
         return session.direct_url
@@ -252,6 +254,7 @@ async def _run(session: Session) -> None:
         return
 
     holding_lock = True
+    retry = False
     await _AUTO_LOCK.acquire()
     try:
         session.set("auto")
@@ -269,6 +272,7 @@ async def _run(session: Session) -> None:
             context = await browser.new_context(viewport=VIEWPORT)
             page = await context.new_page()
             session.page = page
+            session.launched = True
 
             # Ads open extra tabs; close anything that isn't our page.
             context.on("page", lambda p: asyncio.ensure_future(p.close()) if p is not page else None)
@@ -331,10 +335,17 @@ async def _run(session: Session) -> None:
     except Exception as error:  # noqa: BLE001 - browser/page failures of any kind
         session.page = None
         log.warning("DataNodes resolve failed for %s: %s", session.url, error)
-        session.set("failed", error=f"DataNodes page failed: {type(error).__name__}: {str(error)[:200]}")
+        # A busy disk can make the browser miss its start-up deadline; by the
+        # second try its files are usually cached.
+        retry = not session.launched and session.launch_retries < 1 and session.status != "failed"
+        if not retry:
+            session.set("failed", error=f"DataNodes page failed: {type(error).__name__}: {str(error)[:200]}")
     finally:
         if holding_lock:
             _AUTO_LOCK.release()
+    if retry:
+        session.launch_retries += 1
+        await _run(session)
 
 
 TURNSTILE_INPUT = 'input[name="cf-turnstile-response"]'

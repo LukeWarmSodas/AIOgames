@@ -55,8 +55,8 @@ async def start(body: StartIn) -> dict:
 @router.get("/sessions/{session_id}")
 async def status(session_id: str, wait: float = 0) -> dict:
     session = _session(session_id)
-    if wait > 0 and session.status == "needs_user":
-        # Long-poll: return as soon as the user's check finishes.
+    if wait > 0 and session.status in ("starting", "auto", "needs_user"):
+        # Long-poll: return as soon as the session moves on.
         import asyncio
         event = session.changed
         try:

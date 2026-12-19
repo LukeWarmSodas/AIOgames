@@ -26,8 +26,8 @@ type Session = { id: string; status: SessionStatus; directUrl?: string; proxyPat
 export type DatanodesResolution<T> = {
   /** Links to send to JD2 now (DataNodes ones swapped for direct links where resolved). */
   ready: T[];
-  /** DataNodes links waiting on the user; sent later by `sendWhenSolved`. */
-  held: Array<{ link: T; sessionId: string }>;
+  /** DataNodes links still being resolved or waiting on the user; sent later by `sendWhenSolved`. */
+  held: Array<{ link: T; sessionId: string; title: string }>;
 };
 
 /** Package names with a DataNodes check still open, plus a grace period after sending. */
@@ -110,8 +110,9 @@ export async function resolveDatanodesLinks<T extends { url: string }>(
     const session = await startSession(link.url, context.title);
     if (session?.status === 'resolved' && session.proxyPath) {
       result.ready.push({ ...link, url: relayUrl(session.proxyPath) });
-    } else if (session?.status === 'needs_user') {
-      result.held.push({ link, sessionId: session.id });
+    } else if (session && session.status !== 'failed' && session.status !== 'resolved') {
+      // Needs the user, or the browser is slow to start on a busy NAS.
+      result.held.push({ link, sessionId: session.id, title: context.title });
     } else {
       if (session?.error) logger.warn(`DataNodes: ${session.error} (${link.url})`);
       result.ready.push(link);
@@ -119,7 +120,6 @@ export async function resolveDatanodesLinks<T extends { url: string }>(
   }
   if (result.held.length) {
     awaiting.set(context.packageName, Infinity);
-    void notifyUser(context.title, result.held.length);
   }
   return result;
 }
@@ -135,10 +135,8 @@ export function sendWhenSolved<T extends { url: string }>(
 ): void {
   if (!held.length) return;
   void (async () => {
-    const out: T[] = [];
-    for (const { link, sessionId } of held) {
-      out.push(await waitForUser(link, sessionId));
-    }
+    // Together, not in turn, so every check that needs the user is announced.
+    const out = await Promise.all(held.map(({ link, sessionId, title }) => waitForUser(link, sessionId, title)));
     try {
       await send(out);
     } catch (error) {
@@ -149,16 +147,23 @@ export function sendWhenSolved<T extends { url: string }>(
   })();
 }
 
-async function waitForUser<T extends { url: string }>(link: T, sessionId: string): Promise<T> {
+async function waitForUser<T extends { url: string }>(link: T, sessionId: string, title: string): Promise<T> {
+  let notified = false;
+  let polled = false; // the first poll returns at once, in case it already needs the user
   // The backend gives up on its own after DATANODES_MANUAL_MINUTES; this is a backstop.
   const deadline = Date.now() + 40 * 60_000;
   while (Date.now() < deadline) {
     try {
-      const session = await backend<Session>(`/api/datanodes/sessions/${encodeURIComponent(sessionId)}?wait=55`, {
+      const session = await backend<Session>(`/api/datanodes/sessions/${encodeURIComponent(sessionId)}?wait=${polled ? 55 : 0}`, {
         method: 'GET',
         timeoutMs: 70_000,
       });
       if (session.status === 'resolved' && session.proxyPath) return { ...link, url: relayUrl(session.proxyPath) };
+      polled = true;
+      if (session.status === 'needs_user' && !notified) {
+        notified = true;
+        void notifyUser(title);
+      }
       if (session.status === 'failed') {
         logger.info(`DataNodes check not solved (${session.error || 'failed'}); sending the original link.`);
         return link;
@@ -172,7 +177,7 @@ async function waitForUser<T extends { url: string }>(link: T, sessionId: string
   return link;
 }
 
-async function notifyUser(title: string, count: number): Promise<void> {
+async function notifyUser(title: string): Promise<void> {
   try {
     const [{ getLocalProfile }, { User }, { getTelegramConfig, sendTelegramMessage }] = await Promise.all([
       import('./localProfile'),
@@ -189,7 +194,7 @@ async function notifyUser(title: string, count: number): Promise<void> {
     await sendTelegramMessage(config, {
       text:
         `🧩 <b>DataNodes check needed</b>\n${escape(title)}\n\n` +
-        `Cloudflare wants a human for ${count > 1 ? `${count} links` : 'the DataNodes link'}. ` +
+        `Cloudflare wants a human for the DataNodes link. ` +
         `Tick the box within ${minutes} min, or JD2 gets the plain link and AIOgames moves on to the next one.` +
         (base ? `\n\n<a href="${base}/datanodes">Solve it in AIOgames</a>` : ''),
     });
