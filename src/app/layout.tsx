@@ -8,6 +8,7 @@ import { ConfirmProvider } from "../contexts/ConfirmContext";
 import { NotificationContainer } from "../components/NotificationContainer";
 import { Navigation } from "../components/Navigation";
 import { Footer } from "../components/Footer";
+import { DatanodesChecksBanner } from "../components/DatanodesChecksBanner";
 import './init'; // Initialize background services including scheduler
 
 const geistSans = Geist({
@@ -48,6 +49,7 @@ export default function RootLayout({
             <NotificationProvider>
               <ConfirmProvider>
                 <Navigation />
+                <DatanodesChecksBanner />
                 <div className="animate-fade-in flex-1">
                   {children}
                 </div>

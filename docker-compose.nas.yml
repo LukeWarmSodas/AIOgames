@@ -10,6 +10,8 @@ services:
       context: .
       dockerfile: Dockerfile.nas
     user: "0:0"
+    # Firefox (DataNodes resolver) crashes with the default 64 MB /dev/shm.
+    shm_size: 1gb
     ports:
       - "3001:3000"
     env_file:
@@ -24,6 +26,11 @@ services:
       # search waits for its 60 s timeout and comes back empty. Run Byparr next
       # to it and set BYPARR_URL in stack.env (e.g. http://byparr:8191/v1); it
       # is tried when FlareSolverr fails.
+      # DataNodes links are opened in a built-in browser (invisible_playwright) and JD2 gets
+      # the direct file link. If Cloudflare's check won't pass, you get a
+      # Telegram message and solve it at /datanodes. Optional stack.env knobs:
+      # DATANODES_RESOLVER=false, DATANODES_AUTO_SECONDS (75),
+      # DATANODES_MANUAL_MINUTES (15). The browser needs ~1 GB of shared memory.
       - LIBRARY_ROOT=/library/games
       - LIBRARY_DOWNLOAD_ROOT=/downloads/games
       - LIBRARY_WATCH_ENABLED=true

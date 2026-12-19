@@ -27,6 +27,17 @@ COPY --from=web /usr/local/bin/node /usr/local/bin/node
 WORKDIR /srv/backend
 COPY backend/requirements.txt ./
 RUN pip install -r requirements.txt
+
+# DataNodes resolver (backend/app/datanodes.py): invisible_playwright, the
+# stealth Firefox Byparr uses, pinned to the Playwright release it is built
+# for. The browser is fetched here so the container never downloads it at
+# runtime. Kept in its own layer; it rarely changes.
+RUN pip install "invisible-playwright==0.45.*" "playwright==1.64.*" \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && python -m playwright install-deps firefox \
+    && python -m invisible_playwright fetch \
+    && rm -rf /var/lib/apt/lists/*
 COPY backend/app ./app
 
 WORKDIR /srv/web

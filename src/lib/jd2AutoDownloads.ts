@@ -2,6 +2,7 @@ import { AutoDownloadJob } from './models';
 import { isTorrentUrl } from './downloadLinks';
 import { addJd2Links, isJd2StatusConfigured, JD2_UNAVAILABLE_MESSAGE } from './jd2Client';
 import logger from '../utils/logger';
+import { resolveDatanodesLinks, sendWhenSolved } from './datanodesResolver';
 
 export type AutoDownloadLink = {
   service?: string;
@@ -238,16 +239,25 @@ export async function performJd2Dispatch(
   }
 
   try {
-    await sendJd2Links({
-      packageName,
-      links: sortedLinks,
-    });
+    // DataNodes needs clicks and a Cloudflare check before it gives a file, so
+    // JD2 gets the direct link instead (jobs keep the original URLs). A check
+    // that needs the user is held back and sent once they solve it.
+    const resolution = await resolveDatanodesLinks(sortedLinks, { packageName, title: params.gameTitle });
+    if (resolution.ready.length) {
+      await sendJd2Links({ packageName, links: resolution.ready });
+    }
+    sendWhenSolved(resolution.held, packageName, links => sendJd2Links({ packageName, links }));
 
+    const waiting = resolution.held.length
+      ? ` Waiting for you to solve the DataNodes check for ${resolution.held.length} link(s) at /datanodes.`
+      : '';
     return {
       ...base,
       ok: true,
       outcome: 'sent',
-      message: `Sent ${sortedLinks.length} link(s) to JDownloader.`,
+      message: resolution.ready.length
+        ? `Sent ${resolution.ready.length} link(s) to JDownloader.${waiting}`
+        : waiting.trim(),
     };
   } catch (error) {
     return {

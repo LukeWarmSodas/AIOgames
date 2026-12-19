@@ -3,6 +3,7 @@ import { AutoDownloadJob } from './models';
 import { isJd2StatusConfigured, queryJd2Downloads, removeJd2Links, removeJd2LinksAndFiles, removeJd2Packages, type Jd2Link, type Jd2Package } from './jd2Client';
 import { nextJd2Attempt, partNumber, performJd2Dispatch, type AutoDownloadLink } from './jd2AutoDownloads';
 import { getLocalProfile } from './localProfile';
+import { isAwaitingDatanodes } from './datanodesResolver';
 import { runLibraryScan } from './libraryScanner';
 import logger from '../utils/logger';
 
@@ -241,6 +242,16 @@ export async function monitorJd2Downloads(): Promise<void> {
               },
             );
           }
+          continue;
+        }
+
+        if (isAwaitingDatanodes(job.packageName)) {
+          // The link is held until the user solves DataNodes' check; keep the
+          // missing-package timer from starting until it has actually been sent.
+          await AutoDownloadJob.updateOne(
+            { _id: job._id },
+            { $set: { status: 'captcha', message: 'Waiting for you to solve the DataNodes check at /datanodes.', sentAt: new Date(), lastStatusAt: new Date() } },
+          );
           continue;
         }
 

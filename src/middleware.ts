@@ -14,6 +14,7 @@ const PORTED_RULES: PortedRule[] = [
   { prefix: '/api/backend', methods: '*' },
   { prefix: '/api/tracking', methods: ['GET'] },
   { prefix: '/api/jd2', methods: '*' },
+  { prefix: '/api/datanodes', methods: '*' },
 ];
 
 const BACKEND_URL = (process.env.BACKEND_INTERNAL_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
