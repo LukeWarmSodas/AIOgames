@@ -143,6 +143,29 @@ async function collectRepackArchives(roots: string[]): Promise<LibraryFileEntry[
   }
 }
 
+/**
+ * The entry of a file that was moved, e.g. into the repack folder. Keeping the
+ * entry keeps the tracked game tied to it instead of creating a second one.
+ * A rename preserves size and mtime, so the content key still matches.
+ */
+async function findMovedLibraryGame(
+  filePath: string,
+  relativePath: string,
+  key: string,
+): Promise<ExistingLibraryGame | null> {
+  const candidates = await LibraryGame.find({ fileName: path.basename(filePath), contentKey: key })
+    .select('_id contentKey filePath')
+    .lean<Array<ExistingLibraryGame & { filePath: string }>>();
+  for (const candidate of candidates) {
+    // Still there: a second copy, not a move.
+    const missing = await fs.stat(candidate.filePath).then(() => false, error => (error as NodeJS.ErrnoException).code === 'ENOENT');
+    if (!missing) continue;
+    await LibraryGame.updateOne({ _id: candidate._id }, { $set: { filePath, relativePath } });
+    return candidate;
+  }
+  return null;
+}
+
 function contentKey(stat: Stats): string {
   return `${Math.trunc(stat.mtimeMs)}:${stat.size}`;
 }
@@ -385,7 +408,8 @@ async function runLibraryScanInternal(userId?: string): Promise<LibraryScanStats
         const key = contentKey(stat);
         const existing = await LibraryGame.findOne({ filePath })
           .select('_id contentKey')
-          .lean<ExistingLibraryGame | null>();
+          .lean<ExistingLibraryGame | null>()
+          ?? await findMovedLibraryGame(filePath, relativePath, key);
 
         let libraryGameId = existing?._id;
         const release = parseLibraryReleaseInfo(fileName);

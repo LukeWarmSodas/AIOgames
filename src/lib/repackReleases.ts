@@ -23,25 +23,33 @@ const REPACKER = /(?:^|[^a-z0-9])(?:fitgirl|dodi|elamigos)(?![a-z0-9])/i;
 const LEADING_GROUP = new RegExp(`^(?:${SCENE_GROUPS.join('|')})[-_.]`);
 const TRAILING_GROUP = new RegExp(`-(?:voices38|${SCENE_GROUPS.map(group => group.toUpperCase()).join('|')})$`);
 
+/** The value itself, or the last path segment of a URL. */
+function fileName(value: string): string {
+  const name = value.trim();
+  if (!/^https?:\/\//i.test(name)) return name;
+  try {
+    return decodeURIComponent(new URL(name).pathname.split('/').filter(Boolean).pop() || '');
+  } catch {
+    return '';
+  }
+}
+
 /** Release name from a title, file name or download URL. */
 function releaseName(value: string): string {
-  let name = value.trim();
-  if (/^https?:\/\//i.test(name)) {
-    try {
-      name = decodeURIComponent(new URL(name).pathname.split('/').filter(Boolean).pop() || '');
-    } catch {
-      return '';
-    }
-  }
-  return name
+  return fileName(value)
     .replace(/\.html?$/i, '')
     .replace(/\.(?:zip|iso|rar|7z|r\d{2,3})(?:\.\d{3})?$/i, '')
     .replace(/\.part\d+$/i, '')
     .trim();
 }
 
+/**
+ * True for a known scene group or repacker, and for any .iso whoever made it:
+ * a disc image is never a ready-to-run game folder.
+ */
 export function isRepackRelease(names: Array<string | undefined>): boolean {
   return names.some(value => {
+    if (/\.iso(?:\.html?)?$/i.test(fileName(value || ''))) return true;
     const name = releaseName(value || '');
     return LEADING_GROUP.test(name) || TRAILING_GROUP.test(name) || REPACKER.test(name);
   });

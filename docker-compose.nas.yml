@@ -39,8 +39,8 @@ services:
       - LIBRARY_WATCH_SCAN_ON_START=true
       # Built-in JDownloader. Saves to LIBRARY_DOWNLOAD_ROOT unless
       # JD2_DOWNLOAD_ROOT says otherwise; both are paths in this container.
-      # Scene releases and repacks (voices38, RUNE, CODEX, FitGirl...) go to a
-      # `Repacks` folder in the library if there is one. LIBRARY_REPACK_ROOT
+      # Scene releases and repacks (voices38, RUNE, CODEX, FitGirl...)
+      # and any .iso go to a `Repacks` folder in the library if there is one. LIBRARY_REPACK_ROOT
       # names another folder, or `off` to keep everything together.
       - JD2_AUTO_DOWNLOADS_ENABLED=true
       - JD2_AUTO_START=true
