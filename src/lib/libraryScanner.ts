@@ -3,7 +3,8 @@ import path from 'node:path';
 import type { Stats } from 'node:fs';
 import connectDB from './db';
 import { AutoDownloadJob, LibraryGame, LibraryScanJob, LibraryTrackingExclusion, TrackedGame } from './models';
-import { getLibraryRoots } from './libraryConfig';
+import { getLibraryRoots, isFilePathUnderLibraryRoot } from './libraryConfig';
+import { getRepackRoot } from './repackReleases';
 import { cleanupStaleLibraryArchives, type LibraryFileEntry } from './libraryCleanup';
 import {
   ARCHIVE_EXTENSIONS,
@@ -119,6 +120,27 @@ async function collectRootArchives(root: string): Promise<string[]> {
   }
 
   return files;
+}
+
+/**
+ * Archives lying directly in the repack folder, so a release saved there still
+ * counts as downloaded. Its subfolders are the user's own and are left out.
+ */
+async function collectRepackArchives(roots: string[]): Promise<LibraryFileEntry[]> {
+  const repackRoot = await getRepackRoot();
+  if (!repackRoot || roots.includes(repackRoot)) return [];
+  const sourceRoot = roots.find(root => isFilePathUnderLibraryRoot(repackRoot, root)) || repackRoot;
+  try {
+    const entries = await fs.readdir(repackRoot, { withFileTypes: true });
+    return entries
+      .filter(entry => entry.isFile()
+        && !isLikelyInstallerPart(entry.name)
+        && ARCHIVE_EXTENSION_SET.has(path.extname(entry.name).toLowerCase()))
+      .map(entry => ({ filePath: path.join(repackRoot, entry.name), sourceRoot }));
+  } catch (error) {
+    logger.warn(`Could not read the repack folder ${repackRoot}:`, error);
+    return [];
+  }
 }
 
 function contentKey(stat: Stats): string {
@@ -334,7 +356,10 @@ async function runLibraryScanInternal(userId?: string): Promise<LibraryScanStats
     ))).flat();
     stats.filesSeen = files.length;
     const cleanup = await cleanupStaleLibraryArchives(files);
-    files = cleanup.entries;
+    // Added after the cleanup: files in the repack folder are never deleted.
+    const repacks = await collectRepackArchives(roots);
+    stats.filesSeen += repacks.length;
+    files = [...cleanup.entries, ...repacks];
     stats.staleFilesDeleted = cleanup.deleted;
     stats.staleDeleteErrors = cleanup.errors;
     stats.errors += cleanup.errors;

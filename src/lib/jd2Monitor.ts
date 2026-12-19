@@ -5,6 +5,7 @@ import { nextJd2Attempt, partNumber, performJd2Dispatch, type AutoDownloadLink }
 import { getLocalProfile } from './localProfile';
 import { isAwaitingDatanodes } from './datanodesResolver';
 import { runLibraryScan } from './libraryScanner';
+import { moveFinishedRepack } from './repackReleases';
 import logger from '../utils/logger';
 
 type MonitoredJob = {
@@ -344,6 +345,8 @@ export async function monitorJd2Downloads(): Promise<void> {
           await failOver(job, currentLinks, `JD2 waited ${Math.round(captchaMs / 60_000)} min for a captcha.`);
         }
       } else if (state === 'completed') {
+        // Before the scan, so the library records where the file ends up.
+        await moveFinishedRepack(currentLinks.map(link => ({ name: String(link.name || ''), size: Number(link.bytesTotal || 0) })));
         const profile = await getLocalProfile();
         await runLibraryScan(profile.id).catch(error => {
           logger.warn(`Post-download library scan failed for ${job.gameTitle}:`, error);

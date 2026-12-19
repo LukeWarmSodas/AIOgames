@@ -3,6 +3,7 @@ import { isTorrentUrl } from './downloadLinks';
 import { addJd2Links, isJd2StatusConfigured, JD2_UNAVAILABLE_MESSAGE } from './jd2Client';
 import logger from '../utils/logger';
 import { resolveDatanodesLinks, sendWhenSolved } from './datanodesResolver';
+import { getDownloadRoot, getRepackRoot, isRepackRelease } from './repackReleases';
 
 export type AutoDownloadLink = {
   service?: string;
@@ -182,11 +183,17 @@ function buildPackageName(gameTitle: string, version?: string): string {
 async function sendJd2Links(params: {
   packageName: string;
   links: Array<AutoDownloadLink & { hostKey: string }>;
+  /** Titles and links that can name the release group. */
+  releaseNames: Array<string | undefined>;
 }): Promise<void> {
+  // Links are checked too: a DataNodes link carries the real file name.
+  const repackRoot = isRepackRelease([...params.releaseNames, ...params.links.map(link => link.url)])
+    ? await getRepackRoot()
+    : null;
   await addJd2Links({
     links: params.links.map(link => link.url),
     packageName: params.packageName,
-    destinationFolder: (process.env.JD2_DOWNLOAD_ROOT || process.env.LIBRARY_DOWNLOAD_ROOT || '').trim() || undefined,
+    destinationFolder: repackRoot || getDownloadRoot(),
     autostart: envFlag('JD2_AUTO_START', true),
     overwritePackagizerRules: envFlag('JD2_OVERWRITE_PACKAGIZER', false),
   });
@@ -238,15 +245,17 @@ export async function performJd2Dispatch(
     };
   }
 
+  const releaseNames = [params.gameTitle, params.version, ...sortedLinks.map(link => link.url)];
+
   try {
     // DataNodes needs clicks and a Cloudflare check before it gives a file, so
     // JD2 gets the direct link instead (jobs keep the original URLs). A check
     // that needs the user is held back and sent once they solve it.
     const resolution = await resolveDatanodesLinks(sortedLinks, { packageName, title: params.gameTitle });
     if (resolution.ready.length) {
-      await sendJd2Links({ packageName, links: resolution.ready });
+      await sendJd2Links({ packageName, links: resolution.ready, releaseNames });
     }
-    sendWhenSolved(resolution.held, packageName, links => sendJd2Links({ packageName, links }));
+    sendWhenSolved(resolution.held, packageName, links => sendJd2Links({ packageName, links, releaseNames }));
 
     const waiting = resolution.held.length
       ? ` Getting the DataNodes file for ${resolution.held.length} link(s); it goes to JDownloader when ready. If it needs you, solve it at /datanodes.`
