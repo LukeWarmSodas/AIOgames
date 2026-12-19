@@ -21,7 +21,7 @@ const BACKEND_URL = (process.env.BACKEND_INTERNAL_URL || 'http://aiogames-backen
 const INTERNAL_KEY = process.env.INTERNAL_API_SECRET || '';
 
 type SessionStatus = 'starting' | 'auto' | 'needs_user' | 'resolved' | 'failed';
-type Session = { id: string; status: SessionStatus; directUrl?: string; error?: string; expiresAt?: number | null };
+type Session = { id: string; status: SessionStatus; directUrl?: string; proxyPath?: string; error?: string; expiresAt?: number | null };
 
 export type DatanodesResolution<T> = {
   /** Links to send to JD2 now (DataNodes ones swapped for direct links where resolved). */
@@ -33,6 +33,15 @@ export type DatanodesResolution<T> = {
 /** Package names with a DataNodes check still open, plus a grace period after sending. */
 const awaiting = new Map<string, number>();
 const GRACE_MS = 3 * 60_000;
+
+/**
+ * JD2 downloads through the backend: Cloudflare in front of DataNodes' file
+ * servers blocks JD2's Java connections but not the backend's. JD2 runs in
+ * this container, so the loopback backend address works for it.
+ */
+function relayUrl(proxyPath: string): string {
+  return `${BACKEND_URL}${proxyPath}`;
+}
 
 export function isDatanodesLink(url: string): boolean {
   return /^https?:\/\/(?:www\.)?datanodes\.to\/[a-z0-9]{8,}/i.test(String(url || '').trim());
@@ -99,8 +108,8 @@ export async function resolveDatanodesLinks<T extends { url: string }>(
       continue;
     }
     const session = await startSession(link.url, context.title);
-    if (session?.status === 'resolved' && session.directUrl) {
-      result.ready.push({ ...link, url: session.directUrl });
+    if (session?.status === 'resolved' && session.proxyPath) {
+      result.ready.push({ ...link, url: relayUrl(session.proxyPath) });
     } else if (session?.status === 'needs_user') {
       result.held.push({ link, sessionId: session.id });
     } else {
@@ -149,7 +158,7 @@ async function waitForUser<T extends { url: string }>(link: T, sessionId: string
         method: 'GET',
         timeoutMs: 70_000,
       });
-      if (session.status === 'resolved' && session.directUrl) return { ...link, url: session.directUrl };
+      if (session.status === 'resolved' && session.proxyPath) return { ...link, url: relayUrl(session.proxyPath) };
       if (session.status === 'failed') {
         logger.info(`DataNodes check not solved (${session.error || 'failed'}); sending the original link.`);
         return link;

@@ -71,6 +71,7 @@ class Session:
     error: str = ""
     created_at: float = field(default_factory=time.time)
     needs_user_since: float = 0.0
+    auto_only: bool = False  # fail instead of waiting for the user (re-resolving mid-download)
     page: object = None
     changed: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -83,7 +84,7 @@ class Session:
             "error": self.error,
             "createdAt": self.created_at,
             "expiresAt": (self.needs_user_since + MANUAL_SECONDS) if self.needs_user_since else None,
-            **({"directUrl": self.direct_url} if self.status == "resolved" else {}),
+            **({"directUrl": self.direct_url, "proxyPath": proxy_path(self.url)} if self.status == "resolved" else {}),
         }
 
     def set(self, status: str, **values) -> None:
@@ -95,6 +96,53 @@ class Session:
 
 
 _SESSIONS: dict[str, Session] = {}
+# DataNodes file code -> (page URL, latest direct link). Kept for the life of
+# the process so JD2 can reconnect and resume through the backend for hours.
+_DIRECT: dict[str, tuple[str, str]] = {}
+_REFRESH_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def _file_code(url: str) -> str:
+    match = re.match(r"^https?://(?:www\.)?datanodes\.to/([a-z0-9]{8,})(?:/([^?#]*))?", url.strip(), re.I)
+    if not match:
+        raise DatanodesError("Not a DataNodes file link.")
+    return match.group(1).lower()
+
+
+def _file_name(url: str) -> str:
+    match = re.match(r"^https?://(?:www\.)?datanodes\.to/[a-z0-9]{8,}/([^?#/]+)", url.strip(), re.I)
+    return match.group(1) if match else "download.bin"
+
+
+def proxy_path(url: str) -> str:
+    """Local path JD2 downloads from (see routers/datanodes.py): the backend
+    fetches the file itself because Cloudflare in front of DataNodes' file
+    servers blocks JD2's Java connection fingerprint."""
+    from urllib.parse import quote
+    return f"/api/datanodes/file/{_file_code(url)}/{quote(_file_name(url))}"
+
+
+def cached_direct(code: str) -> tuple[str, str] | None:
+    return _DIRECT.get(code.lower())
+
+
+async def refresh_direct(code: str, stale: str | None = None) -> str:
+    """Get a fresh direct link for a file (automatic only). Concurrent callers
+    share one browser run; a link newer than `stale` is reused."""
+    code = code.lower()
+    entry = _DIRECT.get(code)
+    if not entry:
+        raise DatanodesError("Unknown DataNodes file; send it from AIOgames again.")
+    lock = _REFRESH_LOCKS.setdefault(code, asyncio.Lock())
+    async with lock:
+        page_url, direct = _DIRECT[code]
+        if stale is not None and direct != stale:
+            return direct
+        session = await start_session(page_url, "refresh", auto_only=True)
+        await wait_for(session, AUTO_SECONDS + 120)
+        if session.status != "resolved":
+            raise DatanodesError(session.error or "Could not refresh the DataNodes link.")
+        return session.direct_url
 
 
 def get_session(session_id: str) -> Session | None:
@@ -111,12 +159,12 @@ def _prune() -> None:
         _SESSIONS.pop(key, None)
 
 
-async def start_session(url: str, title: str = "") -> Session:
+async def start_session(url: str, title: str = "", auto_only: bool = False) -> Session:
     """Start resolving a link in the background and return its session."""
     if not is_datanodes_url(url):
         raise DatanodesError("Not a DataNodes file link.")
     _prune()
-    session = Session(id=secrets.token_urlsafe(9), url=url, title=title[:200])
+    session = Session(id=secrets.token_urlsafe(9), url=url, title=title[:200], auto_only=auto_only)
     _SESSIONS[session.id] = session
     asyncio.create_task(_run(session))
     return session
@@ -202,6 +250,8 @@ async def _run(session: Session) -> None:
                     return
                 now = time.time()
                 if session.status == "auto" and now > auto_deadline:
+                    if session.auto_only:
+                        raise DatanodesError("DataNodes' check did not pass on its own.")
                     if sum(1 for s in _SESSIONS.values() if s.status == "needs_user") >= MAX_WAITING:
                         raise DatanodesError("Too many DataNodes checks are already waiting for you.")
                     session.set("needs_user", needs_user_since=now)
@@ -233,6 +283,7 @@ async def _run(session: Session) -> None:
         if not direct or is_datanodes_url(direct):
             raise DatanodesError("DataNodes did not hand over a file link.")
         session.page = None
+        _DIRECT[_file_code(session.url)] = (session.url, direct)
         session.set("resolved", direct_url=direct)
         log.info("Resolved DataNodes link %s", session.url)
     except DatanodesError as error:

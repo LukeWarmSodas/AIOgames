@@ -307,7 +307,13 @@ async function recordAutoDownloadJob(
         lastStatusAt: new Date(),
         ...(result.outcome === 'sent' ? { lastProgressAt: new Date() } : {}),
         ...(result.outcome === 'sent' ? { sentAt: new Date() } : {}),
+        // A resend is a fresh JD2 package: forget the old one, or the monitor
+        // reads its disappearance as "finished and auto-removed".
+        ...(result.outcome === 'sent'
+          ? { jdPackageId: '', jdLinkIds: [], progressBytes: 0, totalBytes: 0, speedBytesPerSecond: 0, etaSeconds: 0, retryCount: 0 }
+          : {}),
       },
+      ...(result.outcome === 'sent' ? { $unset: { captchaSince: 1 } } : {}),
     },
     { upsert: true, new: true },
   );
