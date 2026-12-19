@@ -2,10 +2,10 @@ name: Build and Publish Docker Image
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, public ]
     tags: [ 'v*' ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, public ]
 
 env:
   REGISTRY: ghcr.io
@@ -49,8 +49,9 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ./Dockerfile.production
-          platforms: linux/amd64,linux/arm64
+          # main is the NAS edition; the public site builds from its own branch.
+          file: ./Dockerfile.nas
+          platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

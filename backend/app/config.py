@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     # unpublished.
     internal_api_secret: str = ""
 
+    # NAS build: no accounts. Requests carrying the internal key but no user act
+    # as the one shared library profile (see owner.py). Leave off wherever people
+    # sign in, or an unauthenticated request would be treated as the owner.
+    single_user: bool = False
+
     # Bind host/port for uvicorn. Kept off the published port list in compose.
     host: str = "0.0.0.0"
     port: int = 8000

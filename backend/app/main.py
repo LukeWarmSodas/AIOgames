@@ -12,7 +12,8 @@ from fastapi import FastAPI
 
 from .csrin_posters import refresh_csrin_posters
 from .db import init_db, close_db
-from .routers import health, tracking, games_search
+from .jd2.manager import manager as jd2_manager
+from .routers import datanodes, health, jd2, tracking, games_search
 from .scraping import csrin
 
 
@@ -50,9 +51,11 @@ async def _csrin_refresh_loop() -> None:
 async def lifespan(app: FastAPI):
     await init_db()
     refresh_task = asyncio.create_task(_csrin_refresh_loop())
+    jd2_manager.start()  # no-op unless JD2_LOCAL_ENABLED
     try:
         yield
     finally:
+        await jd2_manager.stop()
         refresh_task.cancel()
         try:
             await refresh_task
@@ -65,3 +68,6 @@ app = FastAPI(title="AIOgames Backend", lifespan=lifespan)
 app.include_router(health.router)
 app.include_router(tracking.router)
 app.include_router(games_search.router)
+app.include_router(jd2.router)
+app.include_router(datanodes.router)
+app.include_router(datanodes.file_router)

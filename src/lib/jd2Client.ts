@@ -1,5 +1,13 @@
-import JDownloader from 'myjdownloader';
-import logger from '../utils/logger';
+/**
+ * Client for the JDownloader instance that runs inside this container.
+ *
+ * The Python backend downloads, updates and supervises JDownloader.jar (see
+ * backend/app/jd2/manager.py); this talks to its local "deprecated" HTTP API on
+ * loopback. That API is unauthenticated and unencrypted by design, which is why
+ * it is only ever bound to 127.0.0.1. There is no MyJDownloader involvement.
+ *
+ * Parameters are positional JSON after the `?`, not key=value pairs.
+ */
 
 export type Jd2Package = {
   uuid: string;
@@ -19,127 +27,83 @@ export type Jd2Link = Jd2Package & {
   packageUUID: string;
 };
 
-type Device = { id?: string; deviceId?: string; name?: string };
+const REQUEST_TIMEOUT_MS = 20_000;
 
-function configuredDeviceId(devices: Device[]): string {
-  const requestedId = (process.env.JD2_DEVICE_ID || '').trim();
-  const requestedName = (process.env.JD2_DEVICE_NAME || '').trim().toLowerCase();
-  const selected = devices.find(device => requestedId && String(device.id || device.deviceId) === requestedId)
-    || devices.find(device => requestedName && String(device.name || '').toLowerCase() === requestedName)
-    || devices[0];
-  return String(selected?.id || selected?.deviceId || '');
-}
+/** Shown wherever JD2 is needed but the backend has not brought it up. */
+export const JD2_UNAVAILABLE_MESSAGE =
+  'The built-in JDownloader is not responding. It may still be starting or updating; check its status in Settings.';
 
-function unwrapList<T>(value: unknown): T[] {
-  if (Array.isArray(value)) return value as T[];
-  if (value && typeof value === 'object') {
-    const record = value as { data?: unknown; list?: unknown };
-    if (Array.isArray(record.data)) return record.data as T[];
-    if (Array.isArray(record.list)) return record.list as T[];
-  }
-  return [];
-}
+// Fixed, not configurable: an old stack.env may still carry JD2_API_URL for a
+// separate JDownloader, and this build must never drive that one.
+const API_BASE = 'http://127.0.0.1:3128';
 
 export function isJd2StatusConfigured(): boolean {
-  const directUrl = (process.env.JD2_API_URL || '').trim();
-  const email = (process.env.MYJD_EMAIL || process.env.JD2_MYJD_EMAIL || '').trim();
-  const password = (process.env.MYJD_PASSWORD || process.env.JD2_MYJD_PASSWORD || '').trim();
-  return Boolean(directUrl || (email && password));
+  return ['1', 'true', 'yes', 'on'].includes((process.env.JD2_LOCAL_ENABLED || '').trim().toLowerCase());
 }
 
-type ConnectedClient = { client: JDownloader; deviceId: string; label: string };
-
-async function connectClient(client: JDownloader, label: string): Promise<ConnectedClient> {
-  const connectedDeviceId = String(await client.connect() || '');
-  const rawDevices = await client.listDevices();
-  const deviceId = configuredDeviceId(unwrapList<Device>(rawDevices)) || connectedDeviceId;
-  if (!deviceId) throw new Error(`No online JDownloader device was found via ${label}.`);
-  return { client, deviceId, label };
-}
-
-async function getConnectedClient(): Promise<ConnectedClient> {
-  const directUrl = (process.env.JD2_API_URL || '').trim().replace(/\/+$/, '');
-  const email = (process.env.MYJD_EMAIL || process.env.JD2_MYJD_EMAIL || '').trim();
-  const password = (process.env.MYJD_PASSWORD || process.env.JD2_MYJD_PASSWORD || '').trim();
-  const candidates: Array<{ client: JDownloader; label: string }> = [];
-
-  if (email && password) {
-    candidates.push({ client: new JDownloader(email, password), label: 'MyJDownloader' });
-  }
-  if (directUrl) {
-    candidates.push({ client: new JDownloader(undefined, undefined, directUrl), label: 'the local JD2 API' });
-  }
-  if (!candidates.length) {
-    throw new Error('Configure MYJD_EMAIL and MYJD_PASSWORD, or JD2_API_URL as a fallback.');
-  }
-
-  let lastError: unknown;
-  for (const candidate of candidates) {
-    try {
-      return await connectClient(candidate.client, candidate.label);
-    } catch (error) {
-      lastError = error;
-      await candidate.client.disconnect().catch(() => {});
-      if (candidate.label === 'MyJDownloader' && directUrl) {
-        logger.warn('MyJDownloader connection failed; trying the local JD2 API fallback.');
-      }
-    }
-  }
-
-  throw lastError instanceof Error ? lastError : new Error('Could not connect to JDownloader.');
-}
-
-async function withClient<T>(operation: (client: JDownloader, deviceId: string) => Promise<T>): Promise<T> {
-  const { client, deviceId } = await getConnectedClient();
+async function callJd2<T>(path: string, ...params: unknown[]): Promise<T> {
+  const query = params.map(param => encodeURIComponent(JSON.stringify(param))).join('&');
+  let response: Response;
   try {
-    return await operation(client, deviceId);
-  } finally {
-    await client.disconnect().catch(() => {});
+    response = await fetch(`${API_BASE}${path}${query ? `?${query}` : ''}`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch {
+    throw new Error(JD2_UNAVAILABLE_MESSAGE);
   }
+
+  const body = await response.json().catch(() => null) as { data?: T; type?: string } | null;
+  if (!response.ok || !body || !('data' in body)) {
+    throw new Error(`JDownloader rejected ${path}: ${body?.type || `HTTP ${response.status}`}`);
+  }
+  return body.data as T;
 }
 
 export async function queryJd2Downloads(): Promise<{ packages: Jd2Package[]; links: Jd2Link[] }> {
-  return withClient(async (client, deviceId) => {
-    const [rawPackages, rawLinks] = await Promise.all([
-      client.downloadsV2.queryPackages(deviceId, undefined, {
-        name: true,
-        status: true,
-        bytesLoaded: true,
-        bytesTotal: true,
-        enabled: true,
-        running: true,
-        speed: true,
-        eta: true,
-        finished: true,
-      }),
-      client.downloadsV2.queryLinks(deviceId, {
-        url: true,
-        name: true,
-        status: true,
-        bytesLoaded: true,
-        bytesTotal: true,
-        enabled: true,
-        running: true,
-        speed: true,
-        eta: true,
-        finished: true,
-        packageUUID: true,
-      }),
-    ]);
-    return {
-      packages: unwrapList<Jd2Package>(rawPackages).map(item => ({ ...item, uuid: String(item.uuid) })),
-      links: unwrapList<Jd2Link>(rawLinks).map(item => ({
-        ...item,
-        uuid: String(item.uuid),
-        packageUUID: String(item.packageUUID),
-      })),
-    };
-  });
+  const fields = {
+    name: true,
+    status: true,
+    bytesLoaded: true,
+    bytesTotal: true,
+    enabled: true,
+    running: true,
+    speed: true,
+    eta: true,
+    finished: true,
+  };
+  const [packages, links] = await Promise.all([
+    callJd2<Jd2Package[] | null>('/downloadsV2/queryPackages', fields),
+    callJd2<Jd2Link[] | null>('/downloadsV2/queryLinks', { ...fields, url: true, packageUUID: true }),
+  ]);
+  return {
+    packages: (packages || []).map(item => ({ ...item, uuid: String(item.uuid) })),
+    links: (links || []).map(item => ({
+      ...item,
+      uuid: String(item.uuid),
+      packageUUID: String(item.packageUUID),
+    })),
+  };
 }
 
 export async function removeJd2Links(linkIds: string[]): Promise<void> {
   if (!linkIds.length) return;
-  await withClient((client, deviceId) => client.downloadsV2.removeLinks(deviceId, linkIds));
+  await callJd2('/downloadsV2/removeLinks', linkIds.map(Number), []);
+}
+
+/**
+ * Removes these links from JD2 and deletes their downloaded files. Only for
+ * files the app itself rejected (a hoster that served a .torrent).
+ */
+export async function removeJd2LinksAndFiles(linkIds: string[]): Promise<void> {
+  if (!linkIds.length) return;
+  await callJd2('/downloadsV2/cleanup', linkIds.map(Number), [], 'DELETE_ALL', 'REMOVE_LINKS_AND_DELETE_FILES', 'SELECTED');
+}
+
+/** Takes packages off JD2's download list. The downloaded files stay on disk. */
+export async function removeJd2Packages(packageIds: string[]): Promise<void> {
+  if (!packageIds.length) return;
+  await callJd2('/downloadsV2/removeLinks', [], packageIds.map(Number));
 }
 
 export async function addJd2Links(params: {
@@ -150,11 +114,15 @@ export async function addJd2Links(params: {
   overwritePackagizerRules?: boolean;
 }): Promise<void> {
   if (!params.links.length) return;
-  await withClient((client, deviceId) => client.linkgrabberV2.addLinks(deviceId, params.links, {
+  await callJd2('/linkgrabberv2/addLinks', {
+    links: params.links.join('\n'),
     packageName: params.packageName,
     destinationFolder: params.destinationFolder,
     autostart: params.autostart,
     overwritePackagizerRules: params.overwritePackagizerRules,
     deepDecrypt: true,
-  }));
+    // Archives are kept whole: the library scanner reads versions from archive
+    // names, and an intact zip can later be diffed and streamed per file.
+    extractAfterDownload: false,
+  });
 }
