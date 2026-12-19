@@ -39,6 +39,9 @@ _RESTART_DELAY = 3.0
 _MAX_BACKOFF = 300.0
 # A run this long counts as healthy, so an old crash does not inflate backoff.
 _HEALTHY_AFTER = 180.0
+# How long after launch to wait for the saved queue to load. Past this it really
+# is empty, and links added later are left as the user put them.
+_RESUME_WINDOW = 120.0
 
 
 def _flag(name: str, default: bool = False) -> bool:
@@ -144,6 +147,9 @@ class Jd2Manager:
             log.close()
 
     async def _watch_ready(self) -> None:
+        # One resume per launch, so a queue the user stops later stays stopped.
+        resumed = not _flag("JD2_AUTO_START", True)
+        ready_at: float | None = None
         while True:
             try:
                 self.version = int(await self.call("/jd/version", timeout=5))
@@ -157,10 +163,28 @@ class Jd2Manager:
                     self._rules_restart_done = True
                     self.state, self.detail = "restarting", "applying folder settings"
                     await self.restart()
+                elif not resumed:
+                    ready_at = ready_at or time.monotonic()
+                    resumed = await self._resume_downloads() or time.monotonic() - ready_at > _RESUME_WINDOW
             except (Jd2Error, OSError, TypeError, ValueError):
                 if self.state == "running":
                     self.state, self.detail = "unresponsive", "the local API stopped answering"
-            await asyncio.sleep(5 if self.state != "running" else 30)
+            await asyncio.sleep(5 if self.state != "running" or not resumed else 30)
+
+    async def _resume_downloads(self) -> bool:
+        """Start the saved queue after a restart. True once it is running.
+
+        JD2 comes back idle: its own autostart setting has no effect headless,
+        even set to ALWAYS. Its API also answers before the saved list is
+        loaded, so an empty queue means "ask again", not "nothing to do".
+        """
+        if await self.call("/downloadcontroller/getCurrentState", timeout=5) == "RUNNING":
+            return True
+        links = await self.call("/downloadsV2/queryLinks", {"enabled": True, "finished": True}, timeout=10)
+        if any(link.get("enabled") and not link.get("finished") for link in links or []):
+            await self.call("/downloadcontroller/start", timeout=10)
+            print("[jd2] resuming the saved downloads")
+        return False
 
     async def _check_myjd(self) -> None:
         """Work out the sign-in result, which JD2 never reports directly.
