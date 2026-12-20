@@ -1,8 +1,7 @@
 """SteamDB build history via the per-app PatchnotesRSS feed.
 
 steamdb.info is Cloudflare-protected (a direct fetch 403s), so the RSS is
-fetched through the CF solver — FlareSolverr first, Byparr as a fallback (SteamDB
-sometimes slips past FlareSolverr). Each RSS item carries a Steam build id
+fetched through FlareSolverr. Each RSS item carries a Steam build id
 (guid `build#NNNN`) and its publish date, which is exactly what's needed to
 compare a build number against a semver release: map both to Steam dates and
 compare. A best-effort version is pulled from the patch text when present.
@@ -61,9 +60,9 @@ def _epoch_ms(pubdate: str) -> int | None:
 
 
 async def _solve_rss(appid: str) -> FetchResult | None:
-    # FlareSolverr handles the RSS/XML endpoint; Byparr (browser-based) times out
-    # on it, so the shared fallback tries FlareSolverr first.
-    return await solve_with_fallback(STEAMDB_RSS.format(appid=appid), session="steamdb")
+    # Byparr can't read a feed (its Firefox starts a download), so a FlareSolverr
+    # timeout must not spill over to it.
+    return await solve_with_fallback(STEAMDB_RSS.format(appid=appid), session="steamdb", use_byparr=False)
 
 
 def _parse_rss(text: str) -> list[dict]:

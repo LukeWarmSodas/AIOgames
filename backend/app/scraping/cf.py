@@ -60,7 +60,7 @@ def flaresolverr_url() -> str:
 
 def byparr_url() -> str:
     """The Byparr endpoint, if configured — used as a fallback when FlareSolverr
-    can't get past a site (e.g. SteamDB)."""
+    can't get past a site (e.g. SkidrowReloaded)."""
     return (os.environ.get("BYPARR_URL") or "").strip()
 
 
@@ -146,13 +146,21 @@ _PERSIST_COOKIE_SESSIONS = {
 _PREFERRED_SOLVER: dict[str, str] = {}
 
 
-async def solve_with_fallback(url: str, session: str = "default") -> FetchResult | None:
+async def solve_with_fallback(
+    url: str, session: str = "default", use_byparr: bool = True
+) -> FetchResult | None:
     """Try each configured solver until one returns a usable (non-challenge)
     response. FlareSolverr is tried first (it handles our API/RSS endpoints, e.g.
     SteamDB, that the browser-based Byparr times out on); Byparr is the fallback
-    for sites FlareSolverr can't get past. Returns the last attempt if all fail."""
+    for sites FlareSolverr can't get past. Returns the last attempt if all fail.
+
+    `use_byparr=False` is for feeds, which its Firefox downloads instead of
+    showing, so they always fail. Ignored when there is no other solver."""
     bases: list[str] = []
-    for candidate in (flaresolverr_url(), byparr_url(), solver_url()):
+    candidates = (flaresolverr_url(), byparr_url(), solver_url())
+    if not use_byparr and flaresolverr_url():
+        candidates = (flaresolverr_url(),)
+    for candidate in candidates:
         candidate = (candidate or "").strip()
         if candidate and candidate not in bases:
             bases.append(candidate)
