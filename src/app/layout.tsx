@@ -9,6 +9,7 @@ import { NotificationContainer } from "../components/NotificationContainer";
 import { Navigation } from "../components/Navigation";
 import { Footer } from "../components/Footer";
 import { DatanodesChecksBanner } from "../components/DatanodesChecksBanner";
+import { HostCheckPopup } from "../components/HostCheckPopup";
 import './init'; // Initialize background services including scheduler
 
 const geistSans = Geist({
@@ -54,6 +55,7 @@ export default function RootLayout({
                   {children}
                 </div>
                 <Footer />
+                <HostCheckPopup />
                 <NotificationContainer />
               </ConfirmProvider>
             </NotificationProvider>

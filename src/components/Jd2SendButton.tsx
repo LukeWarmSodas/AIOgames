@@ -1,5 +1,6 @@
 'use client';
 
+import { JD2_SEND_EVENT } from './HostCheckPopup';
 import { useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useNotification } from '../contexts/NotificationContext';
@@ -42,6 +43,7 @@ export function Jd2SendButton({
   const handleSend = async () => {
     setIsSending(true);
     try {
+      window.dispatchEvent(new Event(JD2_SEND_EVENT));
       const response = await fetch('/api/downloads/jd2', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -65,6 +67,10 @@ export function Jd2SendButton({
         return;
       }
 
+      if (/pop-up window/.test(data.message || '')) {
+        showInfo('One click needed', data.message);
+        return;
+      }
       showSuccess(
         'Sent to JDownloader',
         `${data.packageName || title} — ${data.linkCount} link(s) via ${(data.selectedHosts || []).join(', ') || 'preferred hosts'}.`,

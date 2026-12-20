@@ -2,13 +2,15 @@ import { AutoDownloadJob } from './models';
 import { isTorrentUrl } from './downloadLinks';
 import { addJd2Links, isJd2StatusConfigured, JD2_UNAVAILABLE_MESSAGE } from './jd2Client';
 import logger from '../utils/logger';
-import { resolveDatanodesLinks, sendWhenSolved } from './datanodesResolver';
+import { assistedHost, resolveDatanodesLinks, sendWhenSolved } from './datanodesResolver';
 import { getDownloadRoot, getRepackRoot, isRepackRelease } from './repackReleases';
 
 export type AutoDownloadLink = {
   service?: string;
   url: string;
   type?: string;
+  /** Real file name, when the host's page gave one and the URL doesn't. */
+  fileName?: string;
 };
 
 type DispatchParams = {
@@ -85,6 +87,8 @@ function detectHost(link: AutoDownloadLink): string {
   if (service.includes('gofile') || url.includes('gofileio')) return 'gofile';
   if (service.includes('pixeldrain') || url.includes('pixeldraincom')) return 'pixeldrain';
   if (service.includes('mediafire') || url.includes('mediafirecom')) return 'mediafire';
+  if (service.includes('buzzheavier') || url.includes('buzzheaviercom')) return 'buzzheavier';
+  if (service.includes('vikingfile') || url.includes('vikingfilecom')) return 'vikingfile';
   if (service.includes('datanodes') || url.includes('datanodes')) return 'datanodes';
   return service || 'unknown';
 }
@@ -187,7 +191,7 @@ async function sendJd2Links(params: {
   releaseNames: Array<string | undefined>;
 }): Promise<void> {
   // Links are checked too: a DataNodes link carries the real file name.
-  const repackRoot = isRepackRelease([...params.releaseNames, ...params.links.map(link => link.url)])
+  const repackRoot = isRepackRelease([...params.releaseNames, ...params.links.flatMap(link => [link.url, link.fileName])])
     ? await getRepackRoot()
     : null;
   await addJd2Links({
@@ -255,9 +259,23 @@ export async function performJd2Dispatch(
     if (resolution.ready.length) {
       await sendJd2Links({ packageName, links: resolution.ready, releaseNames });
     }
-    sendWhenSolved(resolution.held, packageName, links => sendJd2Links({ packageName, links, releaseNames }));
+    sendWhenSolved(
+      resolution.held,
+      packageName,
+      links => sendJd2Links({ packageName, links, releaseNames }),
+      async reason => {
+        // 'failed' is not monitored, so the page doesn't reopen by itself.
+        await AutoDownloadJob.updateMany(
+          { packageName, status: { $in: ['sent', 'captcha', 'retrying'] } },
+          { $set: { status: 'failed', message: `Nothing sent to JD2. ${reason}`, lastStatusAt: new Date() } },
+        );
+      },
+    );
 
-    const waiting = resolution.held.length
+    const assisted = resolution.held.map(({ link }) => assistedHost(link.url)).find(Boolean);
+    const waiting = assisted
+      ? ` Finish on the ${assisted} page in the pop-up window; the file then goes to JDownloader.`
+      : resolution.held.length
       ? ` Getting the DataNodes file for ${resolution.held.length} link(s); it goes to JDownloader when ready. If it needs you, solve it at /datanodes.`
       : '';
     return {

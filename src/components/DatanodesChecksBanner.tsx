@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
-/** "A DataNodes check needs you" bar, shown on every page while one is waiting. */
+/** "A DataNodes check needs you" bar, shown on every page while one is waiting. Assisted hosts have HostCheckPopup. */
 export function DatanodesChecksBanner() {
   const pathname = usePathname();
   const [count, setCount] = useState(0);
@@ -16,7 +16,7 @@ export function DatanodesChecksBanner() {
         const response = await fetch('/api/datanodes/pending', { cache: 'no-store' });
         if (!response.ok) return;
         const body = await response.json();
-        if (!stopped) setCount((body.checks || []).length);
+        if (!stopped) setCount((body.checks || []).filter((check: { kind?: string }) => check.kind !== 'assist').length);
       } catch {
         // Backend restarting; try again next tick.
       }

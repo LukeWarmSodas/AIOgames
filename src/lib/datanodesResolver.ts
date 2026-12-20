@@ -13,6 +13,10 @@
  * waiter adds it to the same JD2 package once solved. If nobody solves it in
  * time, the original link is sent so JD2's own captcha handling and the
  * monitor's failover take over, as before this resolver existed.
+ *
+ * BuzzHeavier and VikingFile links use the same hold-and-send path, but the user
+ * does all the clicking, in a pop-up window (backend/app/hostassist.py). Their
+ * page links are useless to JD2, so closing that window cancels the send.
  */
 
 import logger from '../utils/logger';
@@ -21,7 +25,7 @@ const BACKEND_URL = (process.env.BACKEND_INTERNAL_URL || 'http://aiogames-backen
 const INTERNAL_KEY = process.env.INTERNAL_API_SECRET || '';
 
 type SessionStatus = 'starting' | 'auto' | 'needs_user' | 'resolved' | 'failed';
-type Session = { id: string; status: SessionStatus; directUrl?: string; proxyPath?: string; error?: string; expiresAt?: number | null };
+type Session = { id: string; status: SessionStatus; directUrl?: string; proxyPath?: string; error?: string; expiresAt?: number | null; fileName?: string };
 
 export type DatanodesResolution<T> = {
   /** Links to send to JD2 now (DataNodes ones swapped for direct links where resolved). */
@@ -45,6 +49,14 @@ function relayUrl(proxyPath: string): string {
 
 export function isDatanodesLink(url: string): boolean {
   return /^https?:\/\/(?:www\.)?datanodes\.to\/[a-z0-9]{8,}/i.test(String(url || '').trim());
+}
+
+/** Hosts whose page the user clicks through in the pop-up window. */
+export function assistedHost(url: string): 'BuzzHeavier' | 'VikingFile' | null {
+  const value = String(url || '').trim();
+  if (/^https?:\/\/(?:www\.)?(?:buzzheavier\.com|bzzhr\.(?:co|to))\/(?:f\/)?[a-z0-9]{8,}\/?(?:[?#]|$)/i.test(value)) return 'BuzzHeavier';
+  if (/^https?:\/\/(?:www\.)?vikingfile\.com\/f\/[a-z0-9]+/i.test(value)) return 'VikingFile';
+  return null;
 }
 
 function resolverEnabled(): boolean {
@@ -75,6 +87,17 @@ async function backend<T>(path: string, init: RequestInit & { timeoutMs: number 
 }
 
 async function startSession(url: string, title: string): Promise<Session | null> {
+  const host = assistedHost(url);
+  if (host) {
+    // Returns once the window can open (or after 30 s, if it is still queued).
+    const session = await backend<Session>('/api/datanodes/sessions', {
+      method: 'POST',
+      body: JSON.stringify({ url, title, wait_seconds: 30 }),
+      timeoutMs: 45_000,
+    });
+    if (session.status === 'failed') throw new Error(session.error || `Could not open the ${host} page.`);
+    return session;
+  }
   try {
     // The backend waits for its own attempt (~75 s plus queueing behind others).
     return await backend<Session>('/api/datanodes/sessions', {
@@ -103,12 +126,14 @@ export async function resolveDatanodesLinks<T extends { url: string }>(
   }
   // One at a time: the backend runs a single automatic browser anyway.
   for (const link of links) {
-    if (!isDatanodesLink(link.url)) {
+    if (!isDatanodesLink(link.url) && !assistedHost(link.url)) {
       result.ready.push(link);
       continue;
     }
     const session = await startSession(link.url, context.title);
-    if (session?.status === 'resolved' && session.proxyPath) {
+    if (session && assistedHost(link.url)) {
+      result.held.push({ link, sessionId: session.id, title: context.title });
+    } else if (session?.status === 'resolved' && session.proxyPath) {
       result.ready.push({ ...link, url: relayUrl(session.proxyPath) });
     } else if (session && session.status !== 'failed' && session.status !== 'resolved') {
       // Needs the user, or the browser is slow to start on a busy NAS.
@@ -128,17 +153,21 @@ export async function resolveDatanodesLinks<T extends { url: string }>(
  * Background: wait for the user to solve each held check, then hand the result
  * (or the original link, if nobody did) to `send`. Never throws.
  */
-export function sendWhenSolved<T extends { url: string }>(
+export function sendWhenSolved<T extends { url: string; fileName?: string }>(
   held: DatanodesResolution<T>['held'],
   packageName: string,
   send: (links: T[]) => Promise<void>,
+  /** Called when the user closed every window, so there is nothing to send. */
+  cancelled: (reason: string) => Promise<void>,
 ): void {
   if (!held.length) return;
   void (async () => {
     // Together, not in turn, so every check that needs the user is announced.
     const out = await Promise.all(held.map(({ link, sessionId, title }) => waitForUser(link, sessionId, title)));
+    const links = out.filter(item => typeof item !== 'string') as T[];
     try {
-      await send(out);
+      if (links.length) await send(links);
+      else await cancelled(String(out[0]));
     } catch (error) {
       logger.warn(`Sending solved DataNodes links for ${packageName} to JD2 failed:`, error);
     } finally {
@@ -147,7 +176,9 @@ export function sendWhenSolved<T extends { url: string }>(
   })();
 }
 
-async function waitForUser<T extends { url: string }>(link: T, sessionId: string, title: string): Promise<T> {
+/** The link to send, or (assisted hosts only) the reason there is none. */
+async function waitForUser<T extends { url: string; fileName?: string }>(link: T, sessionId: string, title: string): Promise<T | string> {
+  const host = assistedHost(link.url);
   let notified = false;
   let polled = false; // the first poll returns at once, in case it already needs the user
   // The backend gives up on its own after DATANODES_MANUAL_MINUTES; this is a backstop.
@@ -158,26 +189,36 @@ async function waitForUser<T extends { url: string }>(link: T, sessionId: string
         method: 'GET',
         timeoutMs: 70_000,
       });
-      if (session.status === 'resolved' && session.proxyPath) return { ...link, url: relayUrl(session.proxyPath) };
-      polled = true;
-      if (session.status === 'needs_user' && !notified) {
-        notified = true;
-        void notifyUser(title);
+      if (host && session.status === 'resolved' && session.directUrl) {
+        // "directhttp://" makes JD2 fetch it as a plain file instead of handing
+        // it to the host's own plugin, which would want the check again.
+        return { ...link, url: `directhttp://${session.directUrl}`, fileName: session.fileName };
       }
+      if (session.status === 'resolved' && session.proxyPath) return { ...link, url: relayUrl(session.proxyPath) };
+      // An assisted page opens in front of the user, so only message them if
+      // it is still waiting after the first long poll.
+      if (session.status === 'needs_user' && !notified && (!host || polled)) {
+        notified = true;
+        void notifyUser(title, host || 'DataNodes');
+      }
+      polled = true;
       if (session.status === 'failed') {
+        if (host) return session.error || `The ${host} page was closed.`;
         logger.info(`DataNodes check not solved (${session.error || 'failed'}); sending the original link.`);
         return link;
       }
     } catch (error) {
       // 404 = the backend restarted and lost the session.
-      if (error instanceof Error && /no longer exists|HTTP 404/.test(error.message)) return link;
+      if (error instanceof Error && /no longer exists|HTTP 404/.test(error.message)) {
+        return host ? `The ${host} page was lost when AIOgames restarted.` : link;
+      }
       await new Promise(resolve => setTimeout(resolve, 10_000));
     }
   }
-  return link;
+  return host ? `The ${host} page was left open too long.` : link;
 }
 
-async function notifyUser(title: string): Promise<void> {
+async function notifyUser(title: string, host: string): Promise<void> {
   try {
     const [{ getLocalProfile }, { User }, { getTelegramConfig, sendTelegramMessage }] = await Promise.all([
       import('./localProfile'),
@@ -191,11 +232,14 @@ async function notifyUser(title: string): Promise<void> {
     const base = (process.env.NEXTAUTH_URL || '').replace(/\/+$/, '');
     const minutes = Number(process.env.DATANODES_MANUAL_MINUTES || 15);
     const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const what = host === 'DataNodes'
+      ? `Cloudflare wants a human for the DataNodes link. ` +
+        `Tick the box within ${minutes} min, or JD2 gets the plain link and AIOgames moves on to the next one.`
+      : `The ${host} page is open and waiting for your click. It closes after ${minutes} min.`;
     await sendTelegramMessage(config, {
       text:
-        `🧩 <b>DataNodes check needed</b>\n${escape(title)}\n\n` +
-        `Cloudflare wants a human for the DataNodes link. ` +
-        `Tick the box within ${minutes} min, or JD2 gets the plain link and AIOgames moves on to the next one.` +
+        `🧩 <b>${host} ${host === 'DataNodes' ? 'check needed' : 'needs a click'}</b>\n${escape(title)}\n\n` +
+        what +
         (base ? `\n\n<a href="${base}/datanodes">Solve it in AIOgames</a>` : ''),
     });
   } catch (error) {

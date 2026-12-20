@@ -1,5 +1,6 @@
 'use client';
 
+import { JD2_SEND_EVENT } from './HostCheckPopup';
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { copyTextToClipboard } from '../utils/clipboard';
@@ -273,6 +274,7 @@ export function GameDownloadLinks({
   const sendLinkToJd2 = async (link: DownloadLink, index: number) => {
     setSendingIndex(index);
     try {
+      window.dispatchEvent(new Event(JD2_SEND_EVENT));
       const response = await fetch('/api/downloads/jd2', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

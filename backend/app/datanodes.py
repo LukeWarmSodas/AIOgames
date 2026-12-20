@@ -75,21 +75,34 @@ class Session:
     created_at: float = field(default_factory=time.time)
     needs_user_since: float = 0.0
     auto_only: bool = False  # fail instead of waiting for the user (re-resolving mid-download)
+    kind: str = "datanodes"  # or "assist": the user does the clicking (hostassist.py)
+    host: str = "DataNodes"
+    viewport: dict = field(default_factory=lambda: dict(VIEWPORT))
+    file_name: str = ""
     page: object = None
+    task: object = None
     launched: bool = False
     launch_retries: int = 0
     changed: asyncio.Event = field(default_factory=asyncio.Event)
 
     def public(self) -> dict:
+        done = {}
+        if self.status == "resolved":
+            done = {"directUrl": self.direct_url, "fileName": self.file_name}
+            if self.kind == "datanodes":
+                done["proxyPath"] = proxy_path(self.url)
         return {
             "id": self.id,
             "url": self.url,
             "title": self.title,
+            "kind": self.kind,
+            "host": self.host,
+            "viewport": self.viewport,
             "status": self.status,
             "error": self.error,
             "createdAt": self.created_at,
             "expiresAt": (self.needs_user_since + MANUAL_SECONDS) if self.needs_user_since else None,
-            **({"directUrl": self.direct_url, "proxyPath": proxy_path(self.url)} if self.status == "resolved" else {}),
+            **done,
         }
 
     def set(self, status: str, **values) -> None:
@@ -191,7 +204,12 @@ def get_session(session_id: str) -> Session | None:
 
 
 def sessions_needing_user() -> list[dict]:
-    return [s.public() for s in _SESSIONS.values() if s.status == "needs_user"]
+    # An assisted page is listed while its browser starts (up to a minute when
+    # cold), so its window opens right away.
+    return [
+        s.public() for s in _SESSIONS.values()
+        if s.status == "needs_user" or (s.kind == "assist" and s.status == "starting")
+    ]
 
 
 def _prune() -> None:
@@ -202,8 +220,20 @@ def _prune() -> None:
 
 async def start_session(url: str, title: str = "", auto_only: bool = False) -> Session:
     """Start resolving a link in the background and return its session."""
+    from . import hostassist
+
+    host = hostassist.host_for(url)
+    if host:
+        _prune()
+        session = Session(
+            id=secrets.token_urlsafe(9), url=url.strip(), title=title[:200],
+            kind="assist", host=host, viewport=dict(hostassist.VIEWPORT),
+        )
+        _SESSIONS[session.id] = session
+        session.task = asyncio.create_task(hostassist.run(session))
+        return session
     if not is_datanodes_url(url):
-        raise DatanodesError("Not a DataNodes file link.")
+        raise DatanodesError("Not a supported file link.")
     _prune()
     session = Session(id=secrets.token_urlsafe(9), url=url, title=title[:200], auto_only=auto_only)
     _SESSIONS[session.id] = session
@@ -236,9 +266,15 @@ async def click(session: Session, x: float, y: float) -> None:
     """Forward a click from the user, in page pixels (0..VIEWPORT)."""
     if session.status != "needs_user" or session.page is None:
         raise DatanodesError("This check is no longer waiting.")
-    x = max(0.0, min(float(x), VIEWPORT["width"]))
-    y = max(0.0, min(float(y), VIEWPORT["height"]))
+    x = max(0.0, min(float(x), session.viewport["width"]))
+    y = max(0.0, min(float(y), session.viewport["height"]))
     await session.page.mouse.click(x, y)
+
+
+async def scroll(session: Session, dy: float) -> None:
+    if session.status != "needs_user" or session.page is None:
+        raise DatanodesError("This check is no longer waiting.")
+    await session.page.mouse.wheel(0, max(-2000.0, min(float(dy), 2000.0)))
 
 
 def cancel(session: Session) -> None:
@@ -246,9 +282,26 @@ def cancel(session: Session) -> None:
         session.set("failed", error="Cancelled.")
 
 
+def new_browser():
+    """The image's Firefox, as an async context manager (ImportError if missing)."""
+    from invisible_playwright.async_api import InvisiblePlaywright
+
+    # Same launch settings as Byparr, which gets through Cloudflare here.
+    return InvisiblePlaywright(
+        headless=True,
+        humanize=True,
+        locale=os.environ.get("BROWSER_LOCALE", "en-US"),
+        timezone=os.environ.get("BROWSER_TIMEZONE", "Etc/UTC"),
+        extra_prefs={
+            "browser.tabs.remote.useCrossOriginOpenerPolicy": False,
+            "browser.tabs.remote.useCrossOriginEmbedderPolicy": False,
+        },
+    )
+
+
 async def _run(session: Session) -> None:
     try:
-        from invisible_playwright.async_api import InvisiblePlaywright
+        firefox = new_browser()
     except ImportError:
         session.set("failed", error="The DataNodes resolver is not installed in this image.")
         return
@@ -258,17 +311,7 @@ async def _run(session: Session) -> None:
     await _AUTO_LOCK.acquire()
     try:
         session.set("auto")
-        # Same launch settings as Byparr, which gets through Cloudflare here.
-        async with InvisiblePlaywright(
-            headless=True,
-            humanize=True,
-            locale=os.environ.get("BROWSER_LOCALE", "en-US"),
-            timezone=os.environ.get("BROWSER_TIMEZONE", "Etc/UTC"),
-            extra_prefs={
-                "browser.tabs.remote.useCrossOriginOpenerPolicy": False,
-                "browser.tabs.remote.useCrossOriginEmbedderPolicy": False,
-            },
-        ) as browser:
+        async with firefox as browser:
             context = await browser.new_context(viewport=VIEWPORT)
             page = await context.new_page()
             session.page = page
@@ -295,7 +338,7 @@ async def _run(session: Session) -> None:
                 if session.status == "auto" and now > auto_deadline:
                     if session.auto_only:
                         raise DatanodesError("DataNodes' check did not pass on its own.")
-                    if sum(1 for s in _SESSIONS.values() if s.status == "needs_user") >= MAX_WAITING:
+                    if sum(1 for s in _SESSIONS.values() if s.status == "needs_user" and s.kind == "datanodes") >= MAX_WAITING:
                         raise DatanodesError("Too many DataNodes checks are already waiting for you.")
                     session.set("needs_user", needs_user_since=now)
                     _AUTO_LOCK.release()
