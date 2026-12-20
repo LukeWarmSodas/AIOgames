@@ -14,9 +14,11 @@
  * time, the original link is sent so JD2's own captcha handling and the
  * monitor's failover take over, as before this resolver existed.
  *
- * BuzzHeavier and VikingFile links use the same hold-and-send path, but the user
- * does all the clicking, in a pop-up window (backend/app/hostassist.py). Their
- * page links are useless to JD2, so closing that window cancels the send.
+ * BuzzHeavier and VikingFile links go through the same backend and the same
+ * hold-and-send path. BuzzHeavier has no check, so it resolves on its own;
+ * VikingFile's Turnstile is solved automatically where it can be, and only
+ * falls back to the user at /datanodes otherwise. Their direct links are sent
+ * to JD2 as "directhttp://" so it fetches them as plain files.
  */
 
 import logger from '../utils/logger';
@@ -87,26 +89,17 @@ async function backend<T>(path: string, init: RequestInit & { timeoutMs: number 
 }
 
 async function startSession(url: string, title: string): Promise<Session | null> {
-  const host = assistedHost(url);
-  if (host) {
-    // Returns once the window can open (or after 30 s, if it is still queued).
-    const session = await backend<Session>('/api/datanodes/sessions', {
-      method: 'POST',
-      body: JSON.stringify({ url, title, wait_seconds: 30 }),
-      timeoutMs: 45_000,
-    });
-    if (session.status === 'failed') throw new Error(session.error || `Could not open the ${host} page.`);
-    return session;
-  }
   try {
-    // The backend waits for its own attempt (~75 s plus queueing behind others).
+    // The backend waits for its own attempt (~75 s plus queueing behind others),
+    // returning as soon as the link resolves or a check needs the user. A
+    // BuzzHeavier link usually resolves in a few seconds with no one involved.
     return await backend<Session>('/api/datanodes/sessions', {
       method: 'POST',
       body: JSON.stringify({ url, title }),
       timeoutMs: 330_000,
     });
   } catch (error) {
-    logger.warn(`DataNodes resolve failed for ${url}:`, error);
+    logger.warn(`Link resolve failed for ${url}:`, error);
     return null;
   }
 }
@@ -126,19 +119,32 @@ export async function resolveDatanodesLinks<T extends { url: string }>(
   }
   // One at a time: the backend runs a single automatic browser anyway.
   for (const link of links) {
-    if (!isDatanodesLink(link.url) && !assistedHost(link.url)) {
+    const assisted = assistedHost(link.url);
+    if (!isDatanodesLink(link.url) && !assisted) {
       result.ready.push(link);
       continue;
     }
     const session = await startSession(link.url, context.title);
-    if (session && assistedHost(link.url)) {
-      result.held.push({ link, sessionId: session.id, title: context.title });
-    } else if (session?.status === 'resolved' && session.proxyPath) {
+    if (session?.status === 'resolved' && session.proxyPath) {
+      // DataNodes: fetched through the loopback relay.
       result.ready.push({ ...link, url: relayUrl(session.proxyPath) });
-    } else if (session && session.status !== 'failed' && session.status !== 'resolved') {
-      // Needs the user, or the browser is slow to start on a busy NAS.
+    } else if (session?.status === 'resolved' && session.directUrl) {
+      // BuzzHeavier / VikingFile resolved on their own. "directhttp://" makes
+      // JD2 fetch it as a plain file instead of handing it to the host's own
+      // plugin, which would want the check again.
+      result.ready.push({ ...link, url: `directhttp://${session.directUrl}`, fileName: session.fileName });
+    } else if (session && session.status !== 'failed') {
+      // Still resolving, or a check needs the user (browser may also be slow to
+      // start on a busy NAS). Held and sent once it is ready.
       result.held.push({ link, sessionId: session.id, title: context.title });
+    } else if (assisted) {
+      // The page link is useless to JD2; hand it to the waiter so the user is
+      // told it could not be opened rather than JD2 choking on it.
+      if (session?.error) logger.warn(`Link resolver: ${session.error} (${link.url})`);
+      result.held.push({ link, sessionId: session?.id || '', title: context.title });
     } else {
+      // DataNodes failed: send the original so JD2's own captcha handling and
+      // the monitor's failover take over, as before this resolver existed.
       if (session?.error) logger.warn(`DataNodes: ${session.error} (${link.url})`);
       result.ready.push(link);
     }

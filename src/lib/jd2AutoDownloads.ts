@@ -2,7 +2,7 @@ import { AutoDownloadJob } from './models';
 import { isTorrentUrl } from './downloadLinks';
 import { addJd2Links, isJd2StatusConfigured, JD2_UNAVAILABLE_MESSAGE } from './jd2Client';
 import logger from '../utils/logger';
-import { assistedHost, resolveDatanodesLinks, sendWhenSolved } from './datanodesResolver';
+import { resolveDatanodesLinks, sendWhenSolved } from './datanodesResolver';
 import { getDownloadRoot, getRepackRoot, isRepackRelease } from './repackReleases';
 
 export type AutoDownloadLink = {
@@ -55,7 +55,7 @@ type ExistingAutoDownloadJob = {
 
 // MultiUp first: it mirrors an upload across several hosts and hands JD2 the
 // working one, so it survives an individual host being down or rate limiting.
-const DEFAULT_HOST_HIERARCHY = ['multiup', 'gofile', 'pixeldrain', 'mediafire', 'datanodes'];
+const DEFAULT_HOST_HIERARCHY = ['multiup', 'gofile', 'pixeldrain', 'mediafire', 'buzzheavier', 'vikingfile', 'datanodes'];
 
 function envFlag(name: string, defaultValue = false): boolean {
   const raw = process.env[name];
@@ -272,11 +272,8 @@ export async function performJd2Dispatch(
       },
     );
 
-    const assisted = resolution.held.map(({ link }) => assistedHost(link.url)).find(Boolean);
-    const waiting = assisted
-      ? ` Finish on the ${assisted} page in the pop-up window; the file then goes to JDownloader.`
-      : resolution.held.length
-      ? ` Getting the DataNodes file for ${resolution.held.length} link(s); it goes to JDownloader when ready. If it needs you, solve it at /datanodes.`
+    const waiting = resolution.held.length
+      ? ` Resolving ${resolution.held.length} link(s) in the background; they go to JDownloader when ready. If a check needs you, solve it at /datanodes.`
       : '';
     return {
       ...base,

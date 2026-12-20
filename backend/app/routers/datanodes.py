@@ -10,8 +10,8 @@ won't pass on its own.
 - POST /api/datanodes/sessions/{id}/scroll   forward a scroll {dy} in page pixels
 - POST /api/datanodes/sessions/{id}/cancel
 
-BuzzHeavier and VikingFile links use the same sessions, but the user does all
-the clicking (hostassist.py).
+BuzzHeavier and VikingFile links use the same sessions and the same auto-first
+flow; only if a check won't pass on its own does the user step in here.
 
 Reached only through the Next proxy or by Next itself (internal key). The NAS
 build has a single user, so there is no per-user split.

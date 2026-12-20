@@ -67,8 +67,8 @@ export function Jd2SendButton({
         return;
       }
 
-      if (/pop-up window/.test(data.message || '')) {
-        showInfo('One click needed', data.message);
+      if (/\/datanodes/.test(data.message || '')) {
+        showInfo('Finishing in the background', data.message);
         return;
       }
       showSuccess(
