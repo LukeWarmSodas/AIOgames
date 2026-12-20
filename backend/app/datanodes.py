@@ -406,9 +406,11 @@ async def _buzzheavier_link(response) -> str | None:
 
 
 async def _vikingfile_link(response) -> str | None:
-    parts = urlsplit(response.url)
-    if response.request.method != "POST" or not re.fullmatch(r"(?:www\.)?vikingfile\.com", parts.netloc, re.I) \
-            or not parts.path.startswith("/f/"):
+    # VikingFile 302s its /f/ links to a mirror domain (e.g. vik1ngf1le.online)
+    # that rotates, so match the reveal by shape rather than host: a POST to
+    # /f/<id> whose JSON carries the direct link. The browser only ever has the
+    # VikingFile page open (ad tabs are closed), so nothing else posts there.
+    if response.request.method != "POST" or not urlsplit(response.url).path.startswith("/f/"):
         return None
     body = await response.json()
     link = body.get("link", "") if isinstance(body, dict) else ""
