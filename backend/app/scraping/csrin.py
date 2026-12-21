@@ -759,7 +759,27 @@ def _scene_release_name(text: str) -> str:
     return m.group(1) if m else ""
 
 
+# Patch posts name two versions, e.g. "Required: v1.1.0 - Build 1 ... Updated:
+# v1.1.1 - Build 2". The release is the one after "Updated"/"Target"/"To".
+_PATCH_TARGET_RE = re.compile(r"\b(?:updated|update\s+to|target(?:\s+version)?|new\s+version)\s*:", re.I)
+# A delta patch needs the previous version's files, so it isn't a full game.
+_PATCH_POST_RE = re.compile(
+    r"\bx-?delta\b|\[\s*(?:xdelta\s+)?patch\s*\]|\bpatch\s+only\b|\brequired\s*:\s*v\d", re.I,
+)
+
+
+def _is_patch_post(text: str) -> bool:
+    return bool(_PATCH_POST_RE.search(text))
+
+
 def _extract_release_label(text: str) -> str:
+    target = _PATCH_TARGET_RE.search(text)
+    if target:
+        # Read the version from the target onward, so the required (old)
+        # version a patch applies to is never taken as the release.
+        label = _extract_release_label(text[target.end():])
+        if label:
+            return label
     # Some CSF uploaders abbreviate Steam build IDs as `b24962804`. Normalize
     # that shorthand so the shared version tracking code receives `Build ...`.
     shorthand = re.search(r"\bb(\d{4,})\b", text, re.I)
@@ -954,6 +974,8 @@ def parse_linked_posts(
                 "csrinUntrustedPoster": untrusted,
                 "csrinCsf": csf,
                 "csrinOnlineFix": False,
+                # Needs the previous version's files; never auto-downloaded.
+                "csrinPatch": _is_patch_post(text),
             })
             if appid:
                 post["appid"] = appid

@@ -8,7 +8,7 @@ import { cleanGameTitle, cleanGameTitlePreserveEdition, decodeHtmlEntities, reso
 import logger from '../../../../utils/logger';
 import { sendUpdateNotification, createUpdateNotificationData } from '../../../../utils/notifications';
 import { searchGames, getRecentUploads } from '../../../../lib/gameapi';
-import { fetchCsrinSearchFromBackend, withVersionBearingTitle } from '../../../../lib/csrinBackend';
+import { fetchCsrinSearchFromBackend, isPatchRelease, withVersionBearingTitle } from '../../../../lib/csrinBackend';
 import { syncRssDownloadLinksCache } from '../../../../lib/trackedGameDownloadLinks';
 import { dispatchAutoDownloadToJd2 } from '../../../../lib/jd2AutoDownloads';
 import { getCachedRecent } from '../../../../lib/recentUploadsState';
@@ -967,17 +967,21 @@ export async function POST(request: Request) {
                 }
               }
 
-              try {
-                await dispatchAutoDownloadToJd2({
-                  userId: game.userId.toString(),
-                  trackedGameId: String(game._id),
-                  gameTitle: game.title,
-                  version: decodedTitle,
-                  gameLink: result.link,
-                  downloadLinks: fullDownloadLinks,
-                });
-              } catch (autoDownloadError) {
-                logger.error(`Auto-download dispatch failed for ${game.title}:`, autoDownloadError);
+              if (isPatchRelease(result)) {
+                logger.info(`Not auto-downloading ${game.title} ${decodedTitle}: it is a patch that needs the previous version`);
+              } else {
+                try {
+                  await dispatchAutoDownloadToJd2({
+                    userId: game.userId.toString(),
+                    trackedGameId: String(game._id),
+                    gameTitle: game.title,
+                    version: decodedTitle,
+                    gameLink: result.link,
+                    downloadLinks: fullDownloadLinks,
+                  });
+                } catch (autoDownloadError) {
+                  logger.error(`Auto-download dispatch failed for ${game.title}:`, autoDownloadError);
+                }
               }
 
               if (!hasEmbeddedLinks && !rssFilledFromAutoDownloadFetch) {

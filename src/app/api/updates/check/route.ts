@@ -8,7 +8,7 @@ import { sendUpdateNotification, createUpdateNotificationData } from '../../../.
 import { cleanGameTitle, decodeHtmlEntities, extractReleaseGroup, is0xdeadcodeRelease, isOnlineFixRelease, resolvePubTimestampFromBuild, resolvePubTimestampFromVersion } from '../../../../utils/steamApi';
 import logger from '../../../../utils/logger';
 import { getRecentUploads, clearGameApiCache } from '../../../../lib/gameapi';
-import { fetchCsrinRecentFromBackend, withVersionBearingTitle } from '../../../../lib/csrinBackend';
+import { fetchCsrinRecentFromBackend, isPatchRelease, withVersionBearingTitle } from '../../../../lib/csrinBackend';
 import { isRepackPost } from '../../../../lib/repackFilter';
 import { isOnlineFixPost } from '../../../../lib/onlineFixFilter';
 import { syncRssDownloadLinksCache } from '../../../../lib/trackedGameDownloadLinks';
@@ -1071,17 +1071,21 @@ export async function POST(request: Request) {
                   }
                 }
 
-                try {
-                  await dispatchAutoDownloadToJd2({
-                    userId: game.userId.toString(),
-                    trackedGameId: String(game._id),
-                    gameTitle: game.title,
-                    version: versionString,
-                    gameLink: bestMatch.link,
-                    downloadLinks: fullDownloadLinks,
-                  });
-                } catch (autoDownloadError) {
-                  logger.error(`Auto-download dispatch failed for ${game.title}:`, autoDownloadError);
+                if (isPatchRelease(bestMatch)) {
+                  logger.info(`Not auto-downloading ${game.title} ${versionString}: it is a patch that needs the previous version`);
+                } else {
+                  try {
+                    await dispatchAutoDownloadToJd2({
+                      userId: game.userId.toString(),
+                      trackedGameId: String(game._id),
+                      gameTitle: game.title,
+                      version: versionString,
+                      gameLink: bestMatch.link,
+                      downloadLinks: fullDownloadLinks,
+                    });
+                  } catch (autoDownloadError) {
+                    logger.error(`Auto-download dispatch failed for ${game.title}:`, autoDownloadError);
+                  }
                 }
 
                 // Send notification only if enabled for this game

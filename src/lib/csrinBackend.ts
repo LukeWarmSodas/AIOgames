@@ -29,7 +29,18 @@ export interface CsrinPost {
   csrinOnlineFix?: boolean;
   csrinReliablePoster?: boolean;
   csrinUntrustedPoster?: boolean;
+  /** A delta patch that needs the previous version's files (not a full game). */
+  csrinPatch?: boolean;
   [key: string]: unknown;
+}
+
+/**
+ * True for a cs.rin.ru delta patch. These are never sent to JD2 automatically:
+ * on their own they can't be installed, and the library would replace the full
+ * game archive with them. The update is still recorded and notified.
+ */
+export function isPatchRelease(post: unknown): boolean {
+  return Boolean(post && typeof post === 'object' && (post as { csrinPatch?: unknown }).csrinPatch === true);
 }
 
 async function backendGet(path: string): Promise<CsrinPost[]> {
