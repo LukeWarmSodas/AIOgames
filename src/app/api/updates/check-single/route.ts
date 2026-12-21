@@ -969,6 +969,10 @@ export async function POST(request: Request) {
 
               if (isPatchRelease(result)) {
                 logger.info(`Not auto-downloading ${game.title} ${decodedTitle}: it is a patch that needs the previous version`);
+                await TrackedGame.updateOne(
+                  { _id: game._id },
+                  { $set: { patchSkippedLink: result.link, patchSkippedVersion: decodedTitle } },
+                );
               } else {
                 try {
                   await dispatchAutoDownloadToJd2({

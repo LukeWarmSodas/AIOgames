@@ -769,11 +769,18 @@ _PATCH_POST_RE = re.compile(
 
 
 def _is_patch_post(text: str) -> bool:
-    return bool(_PATCH_POST_RE.search(text))
+    # Full releases often add a patch for owners of the previous version
+    # below the main download ("Clean Steam Files | ... [XDelta Patch] ...").
+    # It is only a patch post when the patch comes before any full release.
+    patch = _PATCH_POST_RE.search(text)
+    if not patch:
+        return False
+    full = _CSF_RE.search(text)
+    return not (full and full.start() < patch.start())
 
 
 def _extract_release_label(text: str) -> str:
-    target = _PATCH_TARGET_RE.search(text)
+    target = _PATCH_TARGET_RE.search(text) if _is_patch_post(text) else None
     if target:
         # Read the version from the target onward, so the required (old)
         # version a patch applies to is never taken as the release.

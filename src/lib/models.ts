@@ -503,6 +503,13 @@ const trackedGameSchema = new mongoose.Schema({
       }
     }]
   },
+  /**
+   * Set when an approved update was a delta patch and so not auto-downloaded.
+   * Uploaders often edit that same post into the full release later; each
+   * check looks the post up again and sends it once it is no longer a patch.
+   */
+  patchSkippedLink: { type: String, default: null },
+  patchSkippedVersion: { type: String, default: null },
   /** Snapshot for RSS readers — filled when games are added/updated (avoids scraping on every RSS fetch). */
   rssCachedDownloadLinks: [{
     service: {
