@@ -43,9 +43,14 @@ export type { IGDBSearchResult };
 const IGDB_CLIENT_ID = process.env.IGDB_CLIENT_ID;
 const IGDB_ACCESS_TOKEN = process.env.IGDB_ACCESS_TOKEN;
 
+let cachedToken: { value: string; expiresAt: number } | null = null;
+
 async function getIGDBToken(): Promise<string> {
   if (IGDB_ACCESS_TOKEN) {
     return IGDB_ACCESS_TOKEN;
+  }
+  if (cachedToken && Date.now() < cachedToken.expiresAt) {
+    return cachedToken.value;
   }
 
   // If no stored token, get a new one using Client Credentials flow
@@ -73,7 +78,70 @@ async function getIGDBToken(): Promise<string> {
   }
 
   const tokenData = await tokenResponse.json();
+  // Twitch app tokens last ~60 days; reuse until a minute before expiry
+  // instead of minting a new one on every IGDB call.
+  cachedToken = {
+    value: tokenData.access_token,
+    expiresAt: Date.now() + Math.max(60, Number(tokenData.expires_in) || 3600) * 1000 - 60_000,
+  };
   return tokenData.access_token;
+}
+
+export interface IGDBRatings {
+  name: string;
+  url?: string;
+  /** IGDB user rating, 0-100. */
+  userRating?: number;
+  userRatingCount?: number;
+  /** Critic (aggregated) rating, 0-100. */
+  criticRating?: number;
+  criticRatingCount?: number;
+}
+
+const RATINGS_TTL_MS = 24 * 60 * 60 * 1000;
+const ratingsCache = new Map<string, { at: number; value: IGDBRatings | null }>();
+
+/**
+ * IGDB's user and critic ratings for a Steam app, looked up through IGDB's
+ * Steam external-game mapping (exact, no title guessing). Cached 24 h.
+ */
+export async function getIGDBRatingsBySteamAppId(appid: string | number): Promise<IGDBRatings | null> {
+  const key = String(appid).trim();
+  if (!/^\d+$/.test(key) || !IGDB_CLIENT_ID) return null;
+  const cached = ratingsCache.get(key);
+  if (cached && Date.now() - cached.at < RATINGS_TTL_MS) return cached.value;
+
+  let value: IGDBRatings | null = null;
+  try {
+    const token = await getIGDBToken();
+    const response = await fetch('https://api.igdb.com/v4/external_games', {
+      method: 'POST',
+      headers: { 'Client-ID': IGDB_CLIENT_ID, 'Authorization': `Bearer ${token}`, 'Content-Type': 'text/plain' },
+      // external_game_source 1 = Steam (the older `category` field is deprecated).
+      body: `fields game.name,game.url,game.rating,game.rating_count,game.aggregated_rating,game.aggregated_rating_count; where uid = "${key}" & external_game_source = 1; limit 5;`,
+      signal: AbortSignal.timeout(8000),
+    });
+    if (response.status === 401) cachedToken = null; // expired: mint a new one next time
+    if (!response.ok) return null; // transient: don't cache the miss
+    const rows: Array<{ game?: { name?: string; url?: string; rating?: number; rating_count?: number; aggregated_rating?: number; aggregated_rating_count?: number } }> = await response.json();
+    // Prefer the mapped game that actually has ratings.
+    const game = rows.map(r => r.game).find(g => g && (g.rating || g.aggregated_rating)) || rows[0]?.game;
+    if (game && (game.rating || game.aggregated_rating)) {
+      value = {
+        name: game.name || '',
+        url: game.url,
+        userRating: game.rating ? Math.round(game.rating) : undefined,
+        userRatingCount: game.rating_count,
+        criticRating: game.aggregated_rating ? Math.round(game.aggregated_rating) : undefined,
+        criticRatingCount: game.aggregated_rating_count,
+      };
+    }
+  } catch {
+    return null;
+  }
+  ratingsCache.set(key, { at: Date.now(), value });
+  if (ratingsCache.size > 2000) ratingsCache.delete(ratingsCache.keys().next().value as string);
+  return value;
 }
 
 export async function searchIGDB(query: string): Promise<IGDBSearchResult[]> {
@@ -379,4 +447,166 @@ export async function resolveIGDBImage(title: string): Promise<string | null> {
   // elapses.
   gameImageCache.set(cacheKey, { url: null, timestamp: Date.now() });
   return null;
+}
+// ── IGDB-backed game pages (games with no Steam app, e.g. recomps) ────────
+
+async function igdbPost<T>(endpoint: string, body: string): Promise<T | null> {
+  if (!IGDB_CLIENT_ID) return null;
+  try {
+    const token = await getIGDBToken();
+    const response = await fetch(`https://api.igdb.com/v4/${endpoint}`, {
+      method: 'POST',
+      headers: { 'Client-ID': IGDB_CLIENT_ID, 'Authorization': `Bearer ${token}`, 'Content-Type': 'text/plain' },
+      body,
+      signal: AbortSignal.timeout(10000),
+    });
+    if (response.status === 401) cachedToken = null;
+    if (!response.ok) return null;
+    return (await response.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** IGDB image URL at a given size (`t_cover_big`, `t_screenshot_big`, `t_1080p`...). */
+function igdbImage(url: string | undefined, size: string): string | undefined {
+  if (!url) return undefined;
+  const full = url.startsWith('//') ? `https:${url}` : url;
+  return full.replace(/t_[a-z0-9_]+/, size);
+}
+
+export interface IGDBGamePage {
+  id: number;
+  name: string;
+  slug?: string;
+  url?: string;
+  summary?: string;
+  storyline?: string;
+  cover?: string;
+  background?: string;
+  screenshots: Array<{ id: number; path_thumbnail: string; path_full: string }>;
+  genres: string[];
+  platforms: string[];
+  developers: string[];
+  publishers: string[];
+  releaseDate?: string;
+  /** Steam app ID when IGDB maps this game to Steam. */
+  steamAppId?: number;
+  ratings: IGDBRatings | null;
+}
+
+const GAME_PAGE_FIELDS = [
+  'name', 'slug', 'url', 'summary', 'storyline', 'first_release_date',
+  'cover.url', 'screenshots.id', 'screenshots.url', 'artworks.url',
+  'genres.name', 'platforms.name',
+  'involved_companies.company.name', 'involved_companies.developer', 'involved_companies.publisher',
+  'rating', 'rating_count', 'aggregated_rating', 'aggregated_rating_count',
+  'external_games.uid', 'external_games.external_game_source',
+].join(',');
+
+interface RawIGDBGame {
+  id: number;
+  name: string;
+  slug?: string;
+  url?: string;
+  summary?: string;
+  storyline?: string;
+  first_release_date?: number;
+  cover?: { url?: string };
+  screenshots?: Array<{ id: number; url?: string }>;
+  artworks?: Array<{ url?: string }>;
+  genres?: Array<{ name?: string }>;
+  platforms?: Array<{ name?: string }>;
+  involved_companies?: Array<{ company?: { name?: string }; developer?: boolean; publisher?: boolean }>;
+  rating?: number;
+  rating_count?: number;
+  aggregated_rating?: number;
+  aggregated_rating_count?: number;
+  external_games?: Array<{ uid?: string; external_game_source?: number }>;
+}
+
+function toGamePage(g: RawIGDBGame): IGDBGamePage {
+  const names = (list?: Array<{ name?: string }>) => (list || []).map(x => x.name || '').filter(Boolean);
+  const companies = (role: 'developer' | 'publisher') =>
+    (g.involved_companies || []).filter(c => c[role]).map(c => c.company?.name || '').filter(Boolean);
+  const steam = (g.external_games || []).find(e => e.external_game_source === 1 && /^\d+$/.test(e.uid || ''));
+  const shots = (g.screenshots || []).filter(s => s.url);
+  return {
+    id: g.id,
+    name: g.name,
+    slug: g.slug,
+    url: g.url,
+    summary: g.summary,
+    storyline: g.storyline,
+    cover: igdbImage(g.cover?.url, 't_cover_big'),
+    background: igdbImage(g.artworks?.[0]?.url || shots[0]?.url, 't_1080p'),
+    screenshots: shots.map(s => ({
+      id: s.id,
+      path_thumbnail: igdbImage(s.url, 't_screenshot_med') || '',
+      path_full: igdbImage(s.url, 't_1080p') || '',
+    })),
+    genres: names(g.genres),
+    platforms: names(g.platforms),
+    developers: companies('developer'),
+    publishers: companies('publisher'),
+    releaseDate: g.first_release_date
+      ? new Date(g.first_release_date * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+      : undefined,
+    steamAppId: steam ? Number(steam.uid) : undefined,
+    ratings: g.rating || g.aggregated_rating ? {
+      name: g.name,
+      url: g.url,
+      userRating: g.rating ? Math.round(g.rating) : undefined,
+      userRatingCount: g.rating_count,
+      criticRating: g.aggregated_rating ? Math.round(g.aggregated_rating) : undefined,
+      criticRatingCount: g.aggregated_rating_count,
+    } : null,
+  };
+}
+
+const pageCache = new Map<string, { at: number; value: IGDBGamePage | null }>();
+
+/** Everything the game page needs for one IGDB game. Cached 24 h. */
+export async function getIGDBGamePage(id: number): Promise<IGDBGamePage | null> {
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const key = `id:${id}`;
+  const cached = pageCache.get(key);
+  if (cached && Date.now() - cached.at < RATINGS_TTL_MS) return cached.value;
+  const rows = await igdbPost<RawIGDBGame[]>('games', `fields ${GAME_PAGE_FIELDS}; where id = ${id}; limit 1;`);
+  if (rows === null) return null; // transient: don't cache
+  const value = rows[0] ? toGamePage(rows[0]) : null;
+  pageCache.set(key, { at: Date.now(), value });
+  return value;
+}
+
+/**
+ * The IGDB game a release title refers to, or null when nothing matches
+ * closely enough. Picks the best-named result, not just IGDB's first hit,
+ * so "Mario Kart World" doesn't land on a different Mario Kart.
+ */
+export async function findIGDBGameByTitle(
+  title: string,
+  similarity: (a: string, b: string) => number,
+): Promise<{ id: number; steamAppId?: number } | null> {
+  const query = title.replace(/["\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!query) return null;
+  const key = `t:${query.toLowerCase()}`;
+  const cached = pageCache.get(key);
+  if (cached && Date.now() - cached.at < RATINGS_TTL_MS) {
+    return cached.value ? { id: cached.value.id, steamAppId: cached.value.steamAppId } : null;
+  }
+  const rows = await igdbPost<RawIGDBGame[]>(
+    'games',
+    `search "${query}"; fields ${GAME_PAGE_FIELDS}; limit 10;`,
+  );
+  if (rows === null) return null;
+  let best: { game: RawIGDBGame; score: number } | null = null;
+  for (const game of rows) {
+    const score = similarity(query, game.name || '');
+    if (!best || score > best.score) best = { game, score };
+  }
+  const value = best && best.score >= 0.85 ? toGamePage(best.game) : null;
+  pageCache.set(key, { at: Date.now(), value });
+  if (value) pageCache.set(`id:${value.id}`, { at: Date.now(), value });
+  return value ? { id: value.id, steamAppId: value.steamAppId } : null;
 }

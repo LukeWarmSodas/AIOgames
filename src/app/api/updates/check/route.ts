@@ -8,7 +8,7 @@ import { sendUpdateNotification, createUpdateNotificationData } from '../../../.
 import { cleanGameTitle, decodeHtmlEntities, extractReleaseGroup, is0xdeadcodeRelease, isOnlineFixRelease, resolvePubTimestampFromBuild, resolvePubTimestampFromVersion } from '../../../../utils/steamApi';
 import logger from '../../../../utils/logger';
 import { getRecentUploads, clearGameApiCache } from '../../../../lib/gameapi';
-import { fetchCsrinRecentFromBackend, withVersionBearingTitle } from '../../../../lib/csrinBackend';
+import { fetchCsrinRecentFromBackend, isPatchRelease, withVersionBearingTitle } from '../../../../lib/csrinBackend';
 import { isRepackPost } from '../../../../lib/repackFilter';
 import { isOnlineFixPost } from '../../../../lib/onlineFixFilter';
 import { syncRssDownloadLinksCache } from '../../../../lib/trackedGameDownloadLinks';
@@ -187,6 +187,32 @@ export async function POST(request: Request) {
   logger.debug(`Checking: ${game.title}`);
 
       try {
+        // A patch we skipped earlier may since have been edited into the full
+        // release under the same link. The matcher below ignores the tracked
+        // link, so look it up here and send it once it is no longer a patch.
+        if (game.patchSkippedLink) {
+          const edited = recentGames.find(p => p.link === game.patchSkippedLink);
+          if (edited && !isPatchRelease(edited) && Array.isArray(edited.downloadLinks) && edited.downloadLinks.length > 0) {
+            logger.info(`Skipped patch for ${game.title} is now a full release; sending it to JDownloader`);
+            await TrackedGame.updateOne({ _id: game._id }, { $set: { patchSkippedLink: null, patchSkippedVersion: null } });
+            try {
+              await dispatchAutoDownloadToJd2({
+                userId: game.userId.toString(),
+                trackedGameId: String(game._id),
+                gameTitle: game.title,
+                version: game.patchSkippedVersion || decodeHtmlEntities(edited.title),
+                gameLink: edited.link,
+                downloadLinks: edited.downloadLinks,
+              });
+            } catch (autoDownloadError) {
+              logger.error(`Auto-download dispatch failed for ${game.title}:`, autoDownloadError);
+            }
+          } else if (game.gameLink !== game.patchSkippedLink) {
+            // A newer post replaced it; that one goes through the normal path.
+            await TrackedGame.updateOne({ _id: game._id }, { $set: { patchSkippedLink: null, patchSkippedVersion: null } });
+          }
+        }
+
         // --- Robust filter gate matching ---
         // 1. Cleaned name
         // 2. Steam enhanced name (if available)
@@ -1071,17 +1097,25 @@ export async function POST(request: Request) {
                   }
                 }
 
-                try {
-                  await dispatchAutoDownloadToJd2({
-                    userId: game.userId.toString(),
-                    trackedGameId: String(game._id),
-                    gameTitle: game.title,
-                    version: versionString,
-                    gameLink: bestMatch.link,
-                    downloadLinks: fullDownloadLinks,
-                  });
-                } catch (autoDownloadError) {
-                  logger.error(`Auto-download dispatch failed for ${game.title}:`, autoDownloadError);
+                if (isPatchRelease(bestMatch)) {
+                  logger.info(`Not auto-downloading ${game.title} ${versionString}: it is a patch that needs the previous version`);
+                  await TrackedGame.updateOne(
+                    { _id: game._id },
+                    { $set: { patchSkippedLink: bestMatch.link, patchSkippedVersion: versionString } },
+                  );
+                } else {
+                  try {
+                    await dispatchAutoDownloadToJd2({
+                      userId: game.userId.toString(),
+                      trackedGameId: String(game._id),
+                      gameTitle: game.title,
+                      version: versionString,
+                      gameLink: bestMatch.link,
+                      downloadLinks: fullDownloadLinks,
+                    });
+                  } catch (autoDownloadError) {
+                    logger.error(`Auto-download dispatch failed for ${game.title}:`, autoDownloadError);
+                  }
                 }
 
                 // Send notification only if enabled for this game

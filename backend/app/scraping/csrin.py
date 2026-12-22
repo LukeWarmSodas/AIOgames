@@ -74,7 +74,7 @@ CSRIN_CSF_AUTHOR_IDS = tuple(
 # These uploaders are useful discovery sources but do not exclusively post clean
 # Steam files, so their posts still need an explicit CSF marker to be admitted.
 CSRIN_CSF_CANDIDATE_AUTHOR_IDS = tuple(
-    value.strip() for value in os.environ.get("CSRIN_CSF_CANDIDATE_AUTHOR_IDS", "625155,1068689,1014019").split(",") if value.strip()
+    value.strip() for value in os.environ.get("CSRIN_CSF_CANDIDATE_AUTHOR_IDS", "625155,1068689,1014019,916835").split(",") if value.strip()
 )
 CSRIN_CSF_AUTHOR_POST_LIMIT = _env_int("CSRIN_CSF_AUTHOR_POST_LIMIT", 8)
 CSRIN_REQUEST_MIN_DELAY_SECONDS = _env_int("CSRIN_REQUEST_MIN_DELAY_SECONDS", 1)
@@ -759,7 +759,34 @@ def _scene_release_name(text: str) -> str:
     return m.group(1) if m else ""
 
 
+# Patch posts name two versions, e.g. "Required: v1.1.0 - Build 1 ... Updated:
+# v1.1.1 - Build 2". The release is the one after "Updated"/"Target"/"To".
+_PATCH_TARGET_RE = re.compile(r"\b(?:updated|update\s+to|target(?:\s+version)?|new\s+version)\s*:", re.I)
+# A delta patch needs the previous version's files, so it isn't a full game.
+_PATCH_POST_RE = re.compile(
+    r"\bx-?delta\b|\[\s*(?:xdelta\s+)?patch\s*\]|\bpatch\s+only\b|\brequired\s*:\s*v\d", re.I,
+)
+
+
+def _is_patch_post(text: str) -> bool:
+    # Full releases often add a patch for owners of the previous version
+    # below the main download ("Clean Steam Files | ... [XDelta Patch] ...").
+    # It is only a patch post when the patch comes before any full release.
+    patch = _PATCH_POST_RE.search(text)
+    if not patch:
+        return False
+    full = _CSF_RE.search(text)
+    return not (full and full.start() < patch.start())
+
+
 def _extract_release_label(text: str) -> str:
+    target = _PATCH_TARGET_RE.search(text) if _is_patch_post(text) else None
+    if target:
+        # Read the version from the target onward, so the required (old)
+        # version a patch applies to is never taken as the release.
+        label = _extract_release_label(text[target.end():])
+        if label:
+            return label
     # Some CSF uploaders abbreviate Steam build IDs as `b24962804`. Normalize
     # that shorthand so the shared version tracking code receives `Build ...`.
     shorthand = re.search(r"\bb(\d{4,})\b", text, re.I)
@@ -954,6 +981,8 @@ def parse_linked_posts(
                 "csrinUntrustedPoster": untrusted,
                 "csrinCsf": csf,
                 "csrinOnlineFix": False,
+                # Needs the previous version's files; never auto-downloaded.
+                "csrinPatch": _is_patch_post(text),
             })
             if appid:
                 post["appid"] = appid

@@ -26,6 +26,9 @@ services:
       # search waits for its 60 s timeout and comes back empty. Run Byparr next
       # to it and set BYPARR_URL in stack.env (e.g. http://byparr:8191/v1); it
       # is tried when FlareSolverr fails.
+      # Byparr opens a whole Firefox per request and has no limit of its own.
+      # AIOgames sends at most CF_SOLVER_CONCURRENCY (3) at a time; also give
+      # the byparr service `mem_limit: 3g` and `memswap_limit: 3g`.
       # DataNodes links are opened in a built-in browser (invisible_playwright) and JD2 gets
       # the direct file link. If Cloudflare's check won't pass, you get a
       # Telegram message and solve it at /datanodes. Optional stack.env knobs:

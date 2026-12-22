@@ -7,7 +7,11 @@ won't pass on its own.
 - GET  /api/datanodes/pending           checks waiting for the user (the UI)
 - GET  /api/datanodes/sessions/{id}/screen   live JPEG of the page
 - POST /api/datanodes/sessions/{id}/click    forward a click {x, y} in page pixels
+- POST /api/datanodes/sessions/{id}/scroll   forward a scroll {dy} in page pixels
 - POST /api/datanodes/sessions/{id}/cancel
+
+BuzzHeavier and VikingFile links use the same sessions and the same auto-first
+flow; only if a check won't pass on its own does the user step in here.
 
 Reached only through the Next proxy or by Next itself (internal key). The NAS
 build has a single user, so there is no per-user split.
@@ -32,6 +36,10 @@ class StartIn(BaseModel):
 class ClickIn(BaseModel):
     x: float
     y: float
+
+
+class ScrollIn(BaseModel):
+    dy: float
 
 
 def _session(session_id: str) -> dn.Session:
@@ -84,6 +92,15 @@ async def screen(session_id: str) -> Response:
 async def click(session_id: str, body: ClickIn) -> dict:
     try:
         await dn.click(_session(session_id), body.x, body.y)
+    except dn.DatanodesError as error:
+        raise HTTPException(409, str(error)) from error
+    return {"ok": True}
+
+
+@router.post("/sessions/{session_id}/scroll")
+async def scroll(session_id: str, body: ScrollIn) -> dict:
+    try:
+        await dn.scroll(_session(session_id), body.dy)
     except dn.DatanodesError as error:
         raise HTTPException(409, str(error)) from error
     return {"ok": True}

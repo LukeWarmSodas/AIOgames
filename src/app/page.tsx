@@ -83,6 +83,22 @@ function DashboardInner() {
     [disabledSites],
   );
   const [games, setGames] = useState<Game[]>([]);
+  // cs.rin.ru uploader sub-filter (lowercased names). Client-side over the
+  // loaded feed; empty = everyone. Kept across reloads.
+  const [selectedPosters, setSelectedPosters] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('homeCsrinPosters') || '[]');
+      if (Array.isArray(saved)) setSelectedPosters(saved.filter((p): p is string => typeof p === 'string'));
+    } catch { /* ignore a bad saved value */ }
+  }, []);
+  const togglePoster = useCallback((name: string | null) => {
+    setSelectedPosters(prev => {
+      const next = name === null ? [] : prev.includes(name) ? prev.filter(p => p !== name) : [...prev, name];
+      try { localStorage.setItem('homeCsrinPosters', JSON.stringify(next)); } catch { /* storage full/blocked */ }
+      return next;
+    });
+  }, []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [trackedGames, setTrackedGames] = useState<Set<string>>(new Set());
@@ -661,6 +677,11 @@ function DashboardInner() {
         if (releaseGroupPrefs.avoidOnlineFixes && game.siteType === 'csrin' && game.csrinOnlineFix) {
           return false;
         }
+        // Poster sub-filter: only cs.rin.ru posts by the picked uploaders.
+        if (selectedPosters.length > 0) {
+          const poster = (game.csrinAuthor || game.csrinOriginalPoster || '').toLowerCase();
+          if (game.siteType !== 'csrin' || !selectedPosters.includes(poster)) return false;
+        }
         if (refineText.trim()) {
           const searchText = refineText.toLowerCase();
           return game.title.toLowerCase().includes(searchText) ||
@@ -735,7 +756,28 @@ function DashboardInner() {
         const dateB = b.date ? new Date(b.date).getTime() : 0;
         return dateB - dateA;
       });
-    }, [games, refineText, extractAppId, searchQuery, showAllGames, releaseGroupPrefs]);
+    }, [games, refineText, extractAppId, searchQuery, showAllGames, releaseGroupPrefs, selectedPosters]);
+
+    // Uploaders present in the loaded cs.rin.ru posts, busiest first. Picked
+    // posters stay listed even when the current feed has none of theirs.
+    const posterOptions = useMemo(() => {
+      const counts = new Map<string, { label: string; count: number }>();
+      for (const game of games) {
+        if (game.siteType !== 'csrin') continue;
+        const label = (game.csrinAuthor || game.csrinOriginalPoster || '').trim();
+        if (!label) continue;
+        const key = label.toLowerCase();
+        const entry = counts.get(key) || { label, count: 0 };
+        entry.count += 1;
+        counts.set(key, entry);
+      }
+      for (const key of selectedPosters) {
+        if (!counts.has(key)) counts.set(key, { label: key, count: 0 });
+      }
+      return Array.from(counts.entries())
+        .map(([key, v]) => ({ key, ...v }))
+        .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+    }, [games, selectedPosters]);
 
     // Track/untrack handlers
     const handleTrackGame = useCallback(async (game: Game, forceReplace = false) => {
@@ -1003,12 +1045,13 @@ function DashboardInner() {
                 })}
               </div>
             </div>
-            {(searchQuery || selectedSites.length > 0 || refineText) && (
+            {(searchQuery || selectedSites.length > 0 || refineText || selectedPosters.length > 0) && (
               <button
                 onClick={(e) => {
                   e.preventDefault();
                   setSearchQuery('');
                   setSelectedSites([]);
+                  togglePoster(null);
                   setRefineText('');
                   setShowRefine(false);
                   loadRecentGames();
@@ -1021,6 +1064,33 @@ function DashboardInner() {
               </button>
             )}
           </div>
+          {/* cs.rin.ru poster sub-filter: shown whenever the feed has csrin
+              posts. Picking posters hides everything else. */}
+          {posterOptions.length > 0 && (
+            <div className="mt-3">
+              <label className="block text-sm text-gray-700 dark:text-gray-300 mb-2">Filter by CS.RIN poster</label>
+              <div className="overflow-x-auto pb-1 scrollbar-thin">
+                <div className="flex gap-1.5 min-w-max">
+                  {[{ key: null as string | null, label: 'All Posters', count: -1 }, ...posterOptions].map(p => {
+                    const isActive = p.key === null ? selectedPosters.length === 0 : selectedPosters.includes(p.key);
+                    return (
+                      <button
+                        key={p.key ?? '__all'}
+                        onClick={() => togglePoster(p.key)}
+                        className={`px-3 py-1 text-xs font-medium rounded-full whitespace-nowrap transition-all duration-150 border ${
+                          isActive
+                            ? 'bg-purple-600 text-white border-purple-600 shadow-sm'
+                            : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700'
+                        }`}
+                      >
+                        {p.label}{p.count >= 0 && <span className="ml-1 opacity-70">{p.count}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
         {/* Error */}
         {error && (
@@ -1177,7 +1247,11 @@ function DashboardInner() {
                 .map((game: DisplayGame) => {
                   const trackState = getTrackState(game);
                   const resolvedAppId = extractAppId(game) || undefined;
-                  const cardLink = resolvedAppId ? `/appid/${resolvedAppId}` : game.link;
+                  // No Steam app ID (recomps, console ports...): look the game up on IGDB
+                  // for a page, falling back to the source post when IGDB has no match.
+                  const cardLink = resolvedAppId
+                    ? `/appid/${resolvedAppId}`
+                    : `/igdb?${new URLSearchParams({ title: game.originalTitle || game.title, src: game.link })}`;
                   return (
                     <GamePosterCard
                       key={game.displayKey}

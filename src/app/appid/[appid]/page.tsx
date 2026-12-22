@@ -54,6 +54,28 @@ interface GameDetailsResponse {
   userscore?: number;
   positive?: number;
   negative?: number;
+  reviews?: {
+    label: string;
+    positive: number;
+    total: number;
+    percent: number;
+    source: 'steam' | 'steamspy';
+  } | null;
+  /** Set for games with no Steam app, whose page comes from IGDB. */
+  isIgdb?: boolean;
+  igdbId?: number;
+  igdbUrl?: string;
+  /** Steam app IGDB maps this game to, if any. */
+  igdbSteamAppId?: number;
+  platformNames?: string[];
+  igdbRatings?: {
+    name: string;
+    url?: string;
+    userRating?: number;
+    userRatingCount?: number;
+    criticRating?: number;
+    criticRatingCount?: number;
+  } | null;
   price_overview?: {
     final_formatted?: string;
     initial_formatted?: string;
@@ -307,10 +329,10 @@ export default function AppIdDetailPage() {
   };
 
   const handleTrackGame = async () => {
-    if (!game?.appid) return;
+    if (!game?.appid && !game?.igdbId) return;
 
     if (status === 'unauthenticated') {
-      window.location.href = `/auth/signin?callbackUrl=/appid/${game.appid}`;
+      window.location.href = `/auth/signin?callbackUrl=/appid/${appid}`;
       return;
     }
 
@@ -327,15 +349,23 @@ export default function AppIdDetailPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          gameId: `steam:${game.appid}`,
+          ...(game.isIgdb
+            ? {
+                gameId: `igdb:${game.igdbId}`,
+                source: 'IGDB',
+                gameLink: game.igdbUrl || `https://www.igdb.com/games/${game.igdbId}`,
+              }
+            : {
+                gameId: `steam:${game.appid}`,
+                steamAppId: game.appid,
+                source: 'Steam',
+                gameLink: `https://store.steampowered.com/app/${game.appid}`,
+              }),
           title: displayTitle,
           originalTitle: displayTitle,
           cleanedTitle: cleanGameTitle(displayTitle),
-          steamAppId: game.appid,
-          source: 'Steam',
           image: game.header_image || '',
           description: summary || game.short_description || game.description || '',
-          gameLink: `https://store.steampowered.com/app/${game.appid}`,
         }),
       });
 
@@ -562,10 +592,10 @@ export default function AppIdDetailPage() {
             <div className="flex flex-col gap-5 min-w-0">
               {/* Hero */}
               <section className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-800 min-h-[170px] sm:min-h-[220px] flex flex-col justify-end">
-                {game.header_image && (
+                {(game.isIgdb ? game.background || game.header_image : game.header_image) && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={game.header_image}
+                    src={game.isIgdb ? game.background || game.header_image : game.header_image}
                     alt=""
                     aria-hidden="true"
                     className="absolute inset-0 h-full w-full object-cover"
@@ -575,13 +605,32 @@ export default function AppIdDetailPage() {
                 <div className="relative p-4 sm:p-6 flex flex-col gap-1">
                   <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">{displayName}</h1>
                   <p className="text-sm text-slate-200">
-                    {game.isTracked && game.dateAdded ? `Tracked since ${new Date(game.dateAdded).toLocaleDateString()} · ` : ''}AppID {game.appid}
+                    {game.isTracked && game.dateAdded ? `Tracked since ${new Date(game.dateAdded).toLocaleDateString()} · ` : ''}
+                    {game.isIgdb ? `No Steam app · IGDB #${game.igdbId}` : `AppID ${game.appid}`}
                   </p>
                 </div>
               </section>
 
               {/* Badges */}
               <div className="flex flex-wrap gap-2">
+                {game.isIgdb && (
+                  <a
+                    href={game.igdbUrl || `https://www.igdb.com/games/${game.igdbId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/40 bg-violet-50 dark:bg-violet-900/30 px-3 py-1 text-xs font-semibold text-violet-700 dark:text-violet-300 hover:opacity-90"
+                  >
+                    From IGDB
+                  </a>
+                )}
+                {game.isIgdb && game.igdbSteamAppId ? (
+                  <a
+                    href={`/appid/${game.igdbSteamAppId}`}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 dark:border-slate-600 px-3 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:opacity-90"
+                  >
+                    Open Steam page
+                  </a>
+                ) : null}
                 {game.steamVerified && (
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-success-600/40 bg-success-50 dark:bg-success-900/30 px-3 py-1 text-xs font-semibold text-success-700 dark:text-success-300">
                     <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
@@ -706,6 +755,79 @@ export default function AppIdDetailPage() {
               <section className="game-card p-4 sm:p-5 flex flex-col gap-4">
                 <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">About</h2>
                 {summary && <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">{summary}</p>}
+                {(game.metacritic?.score || game.igdbRatings || game.reviews) && (
+                  <div className="grid gap-2 grid-cols-1 sm:grid-cols-3">
+                    {/* Metacritic: critic score, coloured by Metacritic's own bands. */}
+                    {game.metacritic?.score ? (() => {
+                      const s = game.metacritic.score;
+                      const tone = s >= 75 ? 'bg-emerald-600' : s >= 50 ? 'bg-amber-500' : 'bg-rose-600';
+                      return (
+                        <a
+                          href={game.metacritic.url || undefined}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 hover:border-slate-300 dark:hover:border-slate-500"
+                        >
+                          <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-lg font-bold text-white ${tone}`}>{s}</span>
+                          <span className="min-w-0">
+                            <span className="block text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">Metacritic</span>
+                            <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">Critic score</span>
+                          </span>
+                        </a>
+                      );
+                    })() : null}
+
+                    {/* IGDB: user rating, with the critic aggregate underneath. */}
+                    {game.igdbRatings && (() => {
+                      const r = game.igdbRatings;
+                      const main = r.userRating ?? r.criticRating ?? 0;
+                      const tone = main >= 75 ? 'bg-violet-600' : main >= 50 ? 'bg-amber-500' : 'bg-rose-600';
+                      return (
+                        <a
+                          href={r.url || undefined}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 hover:border-slate-300 dark:hover:border-slate-500"
+                        >
+                          <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-lg font-bold text-white ${tone}`}>{main}</span>
+                          <span className="min-w-0">
+                            <span className="block text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">IGDB</span>
+                            <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">
+                              {r.userRating != null ? 'User rating' : 'Critic rating'}
+                            </span>
+                            <span className="block text-xs text-slate-500 dark:text-slate-400">
+                              {r.userRating != null && r.userRatingCount ? `${r.userRatingCount.toLocaleString()} ratings` : ''}
+                              {r.userRating != null && r.criticRating != null ? ` · critics ${r.criticRating}` : ''}
+                            </span>
+                          </span>
+                        </a>
+                      );
+                    })()}
+
+                    {/* Steam: the store's own review label; SteamSpy estimate as fallback. */}
+                    {game.reviews && (() => {
+                      const r = game.reviews;
+                      const tone = r.percent >= 70
+                        ? 'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-500/40 dark:bg-sky-500/10 dark:text-sky-200'
+                        : r.percent >= 40
+                          ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200'
+                          : 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-200';
+                      return (
+                        <a
+                          href={`https://store.steampowered.com/app/${game.appid}/#app_reviews_hash`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={r.source === 'steamspy' ? 'Estimated from SteamSpy (Steam reviews were unavailable)' : 'Steam user reviews, all languages'}
+                          className={`rounded-xl border px-3 py-2 ${tone} hover:opacity-90`}
+                        >
+                          <div className="text-[11px] uppercase tracking-wide opacity-70">{r.source === 'steamspy' ? 'Steam (SteamSpy est.)' : 'Steam reviews'}</div>
+                          <div className="text-sm font-semibold">{r.label || `${r.percent}% positive`}</div>
+                          <div className="text-xs opacity-80">{r.percent}% of {r.total.toLocaleString()} positive</div>
+                        </a>
+                      );
+                    })()}
+                  </div>
+                )}
                 <dl className="grid gap-3 grid-cols-2 sm:grid-cols-3">
                   <div className="min-w-0">
                     <dt className="text-xs text-slate-500 dark:text-slate-400">Developers</dt>
@@ -723,10 +845,18 @@ export default function AppIdDetailPage() {
                     <dt className="text-xs text-slate-500 dark:text-slate-400">Release date</dt>
                     <dd className="mt-0.5 text-sm text-slate-800 dark:text-slate-100">{game.release_date?.date || 'Unknown'}</dd>
                   </div>
+                  {game.isIgdb && (
+                    <div className="min-w-0 col-span-2">
+                      <dt className="text-xs text-slate-500 dark:text-slate-400">Platforms</dt>
+                      <dd className="mt-0.5 text-sm text-slate-800 dark:text-slate-100">{game.platformNames?.length ? game.platformNames.join(', ') : 'Unknown'}</dd>
+                    </div>
+                  )}
+                  {!game.isIgdb && (
                   <div className="min-w-0 col-span-2">
                     <dt className="text-xs text-slate-500 dark:text-slate-400">DRM</dt>
                     <dd className="mt-0.5 text-sm text-slate-800 dark:text-slate-100" dangerouslySetInnerHTML={{ __html: (game.drm_notice || 'None listed').replace(/<(?!br\s*\/?>)[^>]+>/gi, '') }} />
                   </div>
+                  )}
                 </dl>
                 {game.screenshots && game.screenshots.length > 0 && (
                   <SteamScreenshotCarousel

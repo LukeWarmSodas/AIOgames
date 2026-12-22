@@ -263,7 +263,7 @@ export async function monitorJd2Downloads(): Promise<void> {
           // missing-package timer from starting until it has actually been sent.
           await AutoDownloadJob.updateOne(
             { _id: job._id },
-            { $set: { status: 'captcha', message: 'Getting the DataNodes file. If its check needs you, solve it at /datanodes.', sentAt: new Date(), lastStatusAt: new Date() } },
+            { $set: { status: 'captcha', message: 'Waiting for the file link. If the page needs you, use the pop-up window or /datanodes.', sentAt: new Date(), lastStatusAt: new Date() } },
           );
           continue;
         }
