@@ -1247,7 +1247,11 @@ function DashboardInner() {
                 .map((game: DisplayGame) => {
                   const trackState = getTrackState(game);
                   const resolvedAppId = extractAppId(game) || undefined;
-                  const cardLink = resolvedAppId ? `/appid/${resolvedAppId}` : game.link;
+                  // No Steam app ID (recomps, console ports...): look the game up on IGDB
+                  // for a page, falling back to the source post when IGDB has no match.
+                  const cardLink = resolvedAppId
+                    ? `/appid/${resolvedAppId}`
+                    : `/igdb?${new URLSearchParams({ title: game.originalTitle || game.title, src: game.link })}`;
                   return (
                     <GamePosterCard
                       key={game.displayKey}
