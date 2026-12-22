@@ -74,7 +74,7 @@ CSRIN_CSF_AUTHOR_IDS = tuple(
 # These uploaders are useful discovery sources but do not exclusively post clean
 # Steam files, so their posts still need an explicit CSF marker to be admitted.
 CSRIN_CSF_CANDIDATE_AUTHOR_IDS = tuple(
-    value.strip() for value in os.environ.get("CSRIN_CSF_CANDIDATE_AUTHOR_IDS", "625155,1068689,1014019").split(",") if value.strip()
+    value.strip() for value in os.environ.get("CSRIN_CSF_CANDIDATE_AUTHOR_IDS", "625155,1068689,1014019,916835").split(",") if value.strip()
 )
 CSRIN_CSF_AUTHOR_POST_LIMIT = _env_int("CSRIN_CSF_AUTHOR_POST_LIMIT", 8)
 CSRIN_REQUEST_MIN_DELAY_SECONDS = _env_int("CSRIN_REQUEST_MIN_DELAY_SECONDS", 1)
