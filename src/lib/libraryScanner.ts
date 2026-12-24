@@ -377,12 +377,14 @@ async function runLibraryScanInternal(userId?: string): Promise<LibraryScanStats
     let files: LibraryFileEntry[] = (await Promise.all(roots.map(async root =>
       (await collectRootArchives(root)).map(filePath => ({ filePath, sourceRoot: root }))
     ))).flat();
+    // Archives directly in the repack folder take part in the cleanup like any
+    // other copy: a newer repack replaces an older archive anywhere, and the
+    // other way round. Its subfolders are the user's own and never collected.
+    const repacks = await collectRepackArchives(roots);
+    files = [...files, ...repacks];
     stats.filesSeen = files.length;
     const cleanup = await cleanupStaleLibraryArchives(files);
-    // Added after the cleanup: files in the repack folder are never deleted.
-    const repacks = await collectRepackArchives(roots);
-    stats.filesSeen += repacks.length;
-    files = [...cleanup.entries, ...repacks];
+    files = cleanup.entries;
     stats.staleFilesDeleted = cleanup.deleted;
     stats.staleDeleteErrors = cleanup.errors;
     stats.errors += cleanup.errors;
