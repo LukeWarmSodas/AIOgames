@@ -29,8 +29,23 @@ type ArchiveCandidate = LibraryFileEntry & {
   size: number;
 };
 
-const STALE_LIBRARY_KEEP_COUNT = 2;
 const ARCHIVE_EXTENSION_SET = new Set<string>(ARCHIVE_EXTENSIONS);
+
+/** How many archives to keep per game; only the latest by default. */
+function keepCount(): number {
+  const raw = Number.parseInt(process.env.LIBRARY_STALE_KEEP_COUNT || '', 10);
+  return Number.isFinite(raw) && raw >= 1 ? raw : 1;
+}
+
+/**
+ * Patches and update packs need the full game beside them, so they never
+ * count as a copy of the game: they are neither kept in its place nor deleted.
+ */
+const PARTIAL_RELEASE_RE = /(?:^|[\s._\-\[(])(?:x-?delta|patch(?:es)?|update(?:s)?|hotfix|upd)(?=$|[\s._\-\])\d])/i;
+
+export function isPartialRelease(fileName: string): boolean {
+  return PARTIAL_RELEASE_RE.test(fileName.replace(/\.[^.]+$/, ''));
+}
 
 function envFlag(name: string, defaultValue = false): boolean {
   const raw = process.env[name];
@@ -92,6 +107,7 @@ async function toArchiveCandidate(
   const fileName = path.basename(entry.filePath);
   if (!ARCHIVE_EXTENSION_SET.has(path.extname(fileName).toLowerCase())) return null;
   if (isMultipartArchive(fileName)) return null;
+  if (isPartialRelease(fileName)) return null;
 
   const siblings = await listDirectory(dirCache, path.dirname(entry.filePath));
   if (hasSiblingVolumes(siblings, fileName)) return null;
@@ -130,8 +146,14 @@ function compareReleaseNewestFirst(a: ArchiveCandidate, b: ArchiveCandidate): nu
   return 0;
 }
 
+/** True when `a` is newer than `b` by the version/build in their names. */
+function isClearlyNewer(a: ArchiveCandidate, b: ArchiveCandidate): boolean {
+  return compareReleaseNewestFirst(a, b) < 0;
+}
+
 /**
- * Deletes all but the newest two archive files for each normalized game title.
+ * Deletes all but the newest archive (LIBRARY_STALE_KEEP_COUNT, default 1)
+ * for each normalized game title.
  * Extracted release directories and multipart archives are deliberately left
  * alone. The feature is disabled unless LIBRARY_STALE_DELETE_ENABLED is true.
  *
@@ -167,8 +189,10 @@ export async function cleanupStaleLibraryArchives(
 
   const deletedPaths = new Set<string>();
 
+  const keep = keepCount();
+
   for (const [normalizedTitle, candidates] of groups) {
-    if (candidates.length <= STALE_LIBRARY_KEEP_COUNT) continue;
+    if (candidates.length <= keep) continue;
 
     candidates.sort((a, b) =>
       compareReleaseNewestFirst(a, b)
@@ -176,7 +200,18 @@ export async function cleanupStaleLibraryArchives(
       || b.filePath.localeCompare(a.filePath)
     );
 
-    for (const candidate of candidates.slice(STALE_LIBRARY_KEEP_COUNT)) {
+    const kept = candidates.slice(0, keep);
+    const oldestKept = kept[kept.length - 1];
+    for (const candidate of candidates.slice(keep)) {
+      // Only delete what a kept copy beats on version/build. When the names
+      // can't be ordered (no version in either), keep both rather than trust
+      // file dates, which a copy or re-download rewrites.
+      if (!isClearlyNewer(oldestKept, candidate)) {
+        logger.info(
+          `Keeping "${candidate.fileName}": can't tell it apart from "${oldestKept.fileName}" by version`,
+        );
+        continue;
+      }
       try {
         if (!isFilePathUnderLibraryRoot(candidate.filePath, candidate.sourceRoot)) {
           throw new Error('Resolved archive path is outside its configured library root');
