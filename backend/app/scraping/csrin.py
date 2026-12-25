@@ -95,6 +95,17 @@ _untrusted: set[str] = _seed("CSRIN_UNTRUSTED_POSTERS")
 # that points to their own maintained CSF post. Add names through the env var
 # instead of treating arbitrary forum links as downloads.
 _maintained_link_users: set[str] = _seed("CSRIN_MAINTAINED_LINK_USERS") or {"titeuf"}
+# Forum 22 releases are all posted by the Upload-Crew bot; the real uploader is
+# only named in the link line ("< uploaded by Titeuf / pw: cs.rin.ru >").
+# Releases from these uploaders are skipped in Forum 22 (elsewhere they count).
+_forum22_excluded_uploaders: set[str] = _seed("CSRIN_FORUM22_EXCLUDED_UPLOADERS") or {"titeuf"}
+_UPLOADED_BY_RE = re.compile(r"\buploaded\s+by\s*:?\s*([^\s/<>|()\[\]]+)", re.I)
+
+
+def section_uploader(text: str) -> str:
+    """The uploader a Forum 22 release names in its link line, or ""."""
+    match = _UPLOADED_BY_RE.search(text or "")
+    return match.group(1).strip(".,;:") if match else ""
 
 
 def set_reliable_posters(names) -> None:
@@ -914,6 +925,9 @@ def parse_linked_posts(
             if not links and not manual_links:
                 continue  # no actionable direct link or manual container
             text = _strip_csrin_html(section_html)
+            uploader = section_uploader(text) if str(thread.get("forumId") or "") == "22" else ""
+            if uploader and uploader.lower() in _forum22_excluded_uploaders:
+                continue
             # The Forum 22 bot's build is valid fallback metadata for a regular
             # single-title opener, never for a multi-title container.
             label = _extract_release_label(text) or (content_sharing_label if len(sections) == 1 else "")
@@ -973,6 +987,8 @@ def parse_linked_posts(
                 "csrinLinkCount": len(links),
                 "csrinHasReleaseMetadata": bool(label),
                 "csrinAuthor": author,
+                # Forum 22's real uploader (the author there is the bot).
+                "csrinUploader": uploader or None,
                 "csrinOriginalPoster": original_poster,
                 "csrinFullTitle": full_title,
                 "csrinReleaseLabel": label,

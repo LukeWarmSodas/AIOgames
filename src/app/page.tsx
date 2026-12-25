@@ -55,6 +55,7 @@ type Game = {
   steamAppId?: number | string;
   steam_appid?: number | string;
   downloadLinks?: Array<{ url: string; label?: string; service?: string }>;
+  csrinUploader?: string | null; // Forum 22: uploader named in the link line (the author is the bot)
   csrinAuthor?: string; // author of the release post — the actual uploader (shown)
   csrinOriginalPoster?: string; // thread starter; fallback only
   csrinReleaseLabel?: string; // per-post build/version label (e.g. "Build 12345")
@@ -696,7 +697,7 @@ function DashboardInner() {
         // Poster sub-filter: only cs.rin.ru posts by the picked uploaders. It
         // lives under the CS.RIN site chip, so it only applies while that's on.
         if (selectedSites.includes('csrin') && selectedPosters.length > 0) {
-          const poster = (game.csrinAuthor || game.csrinOriginalPoster || '').toLowerCase();
+          const poster = (game.csrinUploader || game.csrinAuthor || game.csrinOriginalPoster || '').toLowerCase();
           if (game.siteType !== 'csrin' || !selectedPosters.includes(poster)) return false;
         }
         if (refineText.trim()) {
@@ -781,7 +782,7 @@ function DashboardInner() {
       const counts = new Map<string, { label: string; count: number }>();
       for (const game of games) {
         if (game.siteType !== 'csrin') continue;
-        const label = (game.csrinAuthor || game.csrinOriginalPoster || '').trim();
+        const label = (game.csrinUploader || game.csrinAuthor || game.csrinOriginalPoster || '').trim();
         if (!label) continue;
         const key = label.toLowerCase();
         const entry = counts.get(key) || { label, count: 0 };
@@ -1321,7 +1322,7 @@ function DashboardInner() {
                       link={cardLink}
                       sourceLink={game.link}
                       title={game.originalTitle || game.title}
-                      posterName={game.csrinAuthor || game.csrinOriginalPoster}
+                      posterName={game.csrinUploader || game.csrinAuthor || game.csrinOriginalPoster}
                       versionLabel={game.csrinReleaseLabel}
                       onlineFix={game.siteType === 'csrin' && Boolean(game.csrinOnlineFix)}
                       image={game.image}
