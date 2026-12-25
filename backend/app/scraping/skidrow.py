@@ -9,8 +9,9 @@ can be added once the endpoint is wired.
 
 from __future__ import annotations
 
+import asyncio
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote_plus, urlparse
 
 from .cf import (
@@ -192,26 +193,177 @@ async def _rest_posts(url: str) -> list | None:
     return posts if isinstance(posts, list) else None
 
 
-async def fetch_skidrow_recent(per_page: int = 40) -> list[dict]:
-    """Recent Skidrow releases (newest first) for the home feed — WP REST ordered
-    by date, no search query, links not fetched per-post (fetched on demand).
-    Mirrors the Node fetchRecentFromSite(skidrow) path; the Next recent pipeline
-    still does the cleanTitle + IGDB/Steam enrichment on top of these."""
-    from urllib.parse import urlencode
-    from .wordpress import transform_post
+SKIDROW_PC_LIST = "https://www.skidrowreloaded.com/pc/"
+RECENT_WINDOW = timedelta(hours=24)
+# Each line of the /pc/ "List Category Posts" widget: link, title, posting day.
+_PC_ITEM_RE = re.compile(
+    r'<li>\s*<a href="([^"]+)"[^>]*>(.*?)</a>\s*([A-Z][a-z]+ \d{1,2}, \d{4})\s*</li>', re.S
+)
+_POST_FETCH_CONCURRENCY = 6
+_POST_FETCH_BUDGET_S = 45.0
 
-    params = urlencode({"orderby": "date", "order": "desc", "per_page": per_page, "page": 1})
-    posts = await _rest_posts(f"{SKIDROW_WP_POSTS}?{params}")
-    if posts is None:
-        # Cloudflare is blocking the REST API: read the home page listing.
+# link -> (post id, cover image). A post's id and cover never change, so each
+# post page is fetched once and later scans only fetch new arrivals.
+_post_meta: dict[str, tuple[int, str | None]] = {}
+_post_meta_tasks: dict[str, asyncio.Task] = {}
+# link -> the post's time, fixed when a scan first lists it: the day-spread
+# guess on the first scan after startup, "now" on later ones.
+_first_seen: dict[str, datetime] = {}
+_scanned_once = False
+
+
+def parse_pc_list(html: str) -> list[dict]:
+    """(link, title, day) for each line of the /pc/ list, newest first."""
+    from ..text_utils import decode_basic_html_entities
+    from .wordpress import strip_html
+
+    out: list[dict] = []
+    seen: set[str] = set()
+    for link, title, day in _PC_ITEM_RE.findall(html or ""):
+        if link in seen:
+            continue
+        seen.add(link)
+        try:
+            posted_day = datetime.strptime(day, "%B %d, %Y").replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        out.append({
+            "link": link,
+            "title": decode_basic_html_entities(strip_html(title)) or "No title",
+            "day": posted_day,
+        })
+    return out
+
+
+def estimate_post_times(items: list[dict], now: datetime) -> list[datetime]:
+    """Skidrow only shows the posting day. Spread each day's posts evenly over
+    that day by list position (the list is newest first): today's between
+    midnight and now, earlier days over the whole day."""
+    by_day: dict[datetime, list[int]] = {}
+    for index, item in enumerate(items):
+        by_day.setdefault(item["day"], []).append(index)
+    times: list[datetime] = [now] * len(items)
+    for day, indexes in by_day.items():
+        day_end = min(day + timedelta(days=1), now)
+        span = max(day_end - day, timedelta(0))
+        count = len(indexes)
+        for rank, index in enumerate(indexes):
+            # rank 0 is the newest post of the day.
+            fraction = (count - rank) / (count + 1)
+            times[index] = day + span * fraction
+    return times
+
+
+async def _fetch_post_meta(link: str) -> None:
+    html = await _skidrow_page(link)
+    if not html:
+        return
+    shortlink = _PAGE_SHORTLINK_RE.search(html)
+    if not shortlink:
+        return
+    start = html.find(_PAGE_BODY_MARK)
+    image = _PAGE_POST_IMG_RE.search(html[start:] if start != -1 else html)
+    _post_meta[link] = (int(shortlink.group(1)), image.group(1) if image else None)
+
+
+def _start_post_meta(link: str) -> asyncio.Task:
+    task = _post_meta_tasks.get(link)
+    if task is None or task.done():
+        task = asyncio.ensure_future(_fetch_post_meta(link))
+        _post_meta_tasks[link] = task
+        task.add_done_callback(lambda _t, key=link: _post_meta_tasks.pop(key, None))
+    return task
+
+
+async def _resolve_post_meta(links: list[str]) -> None:
+    """Fill _post_meta for `links`. The home page's cards carry id and cover for
+    its newest posts, so read that first; then fetch the remaining post pages a
+    few at a time. Fetches still running when the budget ends keep going in the
+    background, so the next scan has them."""
+    missing = [link for link in links if link not in _post_meta]
+    if not missing:
+        return
+    home = await _skidrow_page(SKIDROW_HOME)
+    for card in parse_skidrow_listing(home or ""):
+        _post_meta.setdefault(card["link"], (card["originalId"], card["image"]))
+    missing = [link for link in missing if link not in _post_meta]
+    if not missing:
+        return
+
+    gate = asyncio.Semaphore(_POST_FETCH_CONCURRENCY)
+
+    async def one(link: str) -> None:
+        async with gate:
+            if link not in _post_meta:
+                await asyncio.shield(_start_post_meta(link))
+
+    pending = [asyncio.ensure_future(one(link)) for link in missing]
+    _, still_running = await asyncio.wait(pending, timeout=_POST_FETCH_BUDGET_S)
+    if still_running:
+        print(f"Skidrow recent: {len(still_running)} post page(s) still loading; they join the next scan")
+
+
+async def fetch_skidrow_recent(per_page: int = 200) -> list[dict]:
+    """Skidrow PC uploads from the last 24 hours, newest first, for the home feed.
+
+    Read from the /pc/ list, which has every PC upload; the home page only
+    features some of them. Each post's id and cover come from its own page
+    (cached). Links are not fetched here (fetched on demand), and the Next
+    recent pipeline still does the cleanTitle + IGDB/Steam enrichment."""
+    global _scanned_once
+    html = await _skidrow_page(SKIDROW_PC_LIST)
+    items = parse_pc_list(html or "")
+    if not items:
+        print("Skidrow recent: /pc/ list empty or unreadable; falling back to the home page")
         return await _listing_pages(
             lambda page: SKIDROW_HOME if page == 1 else f"{SKIDROW_HOME}page/{page}/",
-            per_page, max_pages=5,
+            40, max_pages=5,
         )
-    out = []
-    for post in posts:
-        if isinstance(post, dict):
-            out.append(await transform_post(post, "skidrow", SKIDROW_NAME, fetch_links=False))
+
+    now = datetime.now(timezone.utc)
+    estimated = estimate_post_times(items, now)
+    for item, guess in zip(items, estimated):
+        if item["link"] not in _first_seen:
+            # New since the last scan means posted between then and now, so
+            # "now" beats the day-spread guess (never past its own day). On the
+            # first scan nothing is known to be new, so use the guess.
+            _first_seen[item["link"]] = (
+                min(now, item["day"] + timedelta(days=1)) if _scanned_once else guess
+            )
+        item["time"] = _first_seen[item["link"]]
+    _scanned_once = True
+    listed = {item["link"] for item in items}
+    for link in [link for link in _first_seen if link not in listed]:
+        del _first_seen[link]  # aged off the list
+
+    recent = [item for item in items if now - item["time"] <= RECENT_WINDOW][: max(per_page, 1)]
+    await _resolve_post_meta([item["link"] for item in recent])
+
+    out: list[dict] = []
+    for item in recent:
+        meta = _post_meta.get(item["link"])
+        if meta is None:
+            continue  # page not read yet; it shows up on the next scan
+        post_id, image = meta
+        out.append({
+            "id": f"skidrow_{post_id}",
+            "originalId": post_id,
+            "title": item["title"],
+            "excerpt": "",
+            "link": item["link"],
+            "date": item["time"].strftime("%Y-%m-%dT%H:%M:%S"),
+            "slug": urlparse(item["link"]).path.strip("/").split("/")[-1],
+            "description": "",
+            "categories": [],
+            "tags": [],
+            "downloadLinks": [],
+            "source": SKIDROW_NAME,
+            "siteType": "skidrow",
+            "image": image,
+        })
+    # Keep the cache to posts still on the list.
+    for link in [link for link in _post_meta if link not in listed]:
+        del _post_meta[link]
     return out
 
 

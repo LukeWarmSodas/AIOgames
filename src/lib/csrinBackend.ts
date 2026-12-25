@@ -69,7 +69,7 @@ export function fetchCsrinRecentFromBackend(refresh = false): Promise<CsrinPost[
 
 /** Recent SkidRow releases (home feed) — the Node recent aggregation calls this
  * instead of scraping the WP REST API directly. */
-export function fetchSkidrowRecentFromBackend(perPage = 40): Promise<CsrinPost[]> {
+export function fetchSkidrowRecentFromBackend(perPage = 200): Promise<CsrinPost[]> {
   return backendGet(`/api/games/skidrow-recent?per_page=${encodeURIComponent(String(perPage))}`);
 }
 

@@ -206,11 +206,11 @@ async function fetchRecentFromSite(siteConfig: SiteConfig): Promise<TransformedP
     }
 
     // SkidRow recent uploads come from the Python backend (it owns skidrow
-    // scraping + the CF solver). The Next recent pipeline still applies its own
+    // scraping + the CF solver): every PC upload from the last 24 hours, so no
+    // per-site post cap here. The Next recent pipeline still applies its own
     // cleanTitle + IGDB/Steam enrichment on top of these.
     if (siteConfig.type === 'skidrow') {
-      const maxPosts = MAX_POSTS_PER_SITE[siteConfig.type] || MAX_POSTS_PER_SITE.default;
-      const posts = await fetchSkidrowRecentFromBackend(maxPosts);
+      const posts = await fetchSkidrowRecentFromBackend(200);
       return dropSiteMetaPosts('skidrow', posts as unknown as TransformedPost[]);
     }
 

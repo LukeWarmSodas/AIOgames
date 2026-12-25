@@ -78,11 +78,12 @@ async def csrin_recent(
 
 @router.get("/api/games/skidrow-recent")
 async def skidrow_recent(
-    per_page: int = Query(default=40),
+    per_page: int = Query(default=200),
     _key: None = Depends(require_internal_key),
 ) -> dict:
-    """Recent Skidrow releases for the home feed, called server-to-server by the
-    Node recent aggregation (which keeps its cleanTitle + IGDB/Steam enrichment)."""
+    """Skidrow PC uploads from the last 24 hours for the home feed (per_page is
+    only a cap), called server-to-server by the Node recent aggregation (which
+    keeps its cleanTitle + IGDB/Steam enrichment)."""
     results = await skidrow.fetch_skidrow_recent(per_page)
     return {"results": results, "count": len(results)}
 
