@@ -1,0 +1,64 @@
+# NAS stack: one container, no accounts. Put secrets in stack.env (MONGODB_URI,
+# IGDB_*, CSRIN_USERNAME / CSRIN_PASSWORD, TELEGRAM_BOT_TOKEN, ...).
+#
+# There is no login, so anyone who can reach the port controls the app,
+# including JDownloader accounts. Keep it on the LAN or behind a VPN.
+services:
+  aiogames:
+    image: ${AIOGAMES_IMAGE:-aiogames:nas}
+    build:
+      context: .
+      dockerfile: Dockerfile.nas
+    user: "0:0"
+    # Firefox (DataNodes resolver) crashes with the default 64 MB /dev/shm.
+    shm_size: 1gb
+    ports:
+      - "3001:3000"
+    env_file:
+      - stack.env
+    environment:
+      # The Atlas URI names no database; both halves must agree on this one.
+      - MONGODB_DB=${MONGODB_DB:-test}
+      # The address you open in a browser; used for links in notifications and RSS.
+      - NEXTAUTH_URL=${AIOGAMES_URL:-http://localhost:3001}
+      - FLARESOLVERR_URL=http://flaresolverr:8191/v1
+      # FlareSolverr no longer gets past SkidrowReloaded's Cloudflare check, so
+      # search waits for its 60 s timeout and comes back empty. Run Byparr next
+      # to it and set BYPARR_URL in stack.env (e.g. http://byparr:8191/v1); it
+      # is tried when FlareSolverr fails.
+      # Byparr opens a whole Firefox per request and has no limit of its own.
+      # AIOgames sends at most CF_SOLVER_CONCURRENCY (3) at a time; also give
+      # the byparr service `mem_limit: 3g` and `memswap_limit: 3g`.
+      # DataNodes links are opened in a built-in browser (invisible_playwright) and JD2 gets
+      # the direct file link. If Cloudflare's check won't pass, you get a
+      # Telegram message and solve it at /datanodes. Optional stack.env knobs:
+      # DATANODES_RESOLVER=false, DATANODES_AUTO_SECONDS (75),
+      # DATANODES_MANUAL_MINUTES (15). The browser needs ~1 GB of shared memory.
+      - LIBRARY_ROOT=/library/games
+      - LIBRARY_DOWNLOAD_ROOT=/downloads/games
+      - LIBRARY_WATCH_ENABLED=true
+      - LIBRARY_WATCH_SETTLE_MS=30000
+      - LIBRARY_WATCH_POLL_INTERVAL_MS=60000
+      - LIBRARY_WATCH_SCAN_ON_START=true
+      # Built-in JDownloader. Saves to LIBRARY_DOWNLOAD_ROOT unless
+      # JD2_DOWNLOAD_ROOT says otherwise; both are paths in this container.
+      # Scene releases and repacks (voices38, RUNE, CODEX, FitGirl...)
+      # and any .iso go to a `Repacks` folder in the library if there is one. LIBRARY_REPACK_ROOT
+      # names another folder, or `off` to keep everything together.
+      - JD2_AUTO_DOWNLOADS_ENABLED=true
+      - JD2_AUTO_START=true
+      - JD2_MONITOR_INTERVAL_MS=60000
+      - JD2_STALL_MINUTES=15
+      - JD2_MISSING_JOB_MINUTES=10
+      - JD2_FALLBACK_ON_CAPTCHA=true
+      - JD2_JAVA_OPTS=-Xmx512m
+    volumes:
+      # JDownloader.jar, its updates, accounts and download list.
+      - jd2:/data/jd2
+      - /mnt/main/games:/library/games
+      - /mnt/main/downloads:/downloads/games
+    stop_grace_period: 40s
+    restart: unless-stopped
+
+volumes:
+  jd2:

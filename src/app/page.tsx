@@ -55,6 +55,10 @@ type Game = {
   steamAppId?: number | string;
   steam_appid?: number | string;
   downloadLinks?: Array<{ url: string; label?: string; service?: string }>;
+  csrinAuthor?: string; // author of the release post — the actual uploader (shown)
+  csrinOriginalPoster?: string; // thread starter; fallback only
+  csrinReleaseLabel?: string; // per-post build/version label (e.g. "Build 12345")
+  csrinOnlineFix?: boolean; // release bundles an Online-Fix / OFME / 0xdeadcode crack
 };
 
 type DisplayGame = Game & {
@@ -79,6 +83,38 @@ function DashboardInner() {
     [disabledSites],
   );
   const [games, setGames] = useState<Game[]>([]);
+  // cs.rin.ru uploader sub-filter (lowercased names). Client-side over the
+  // loaded feed; empty = everyone. Kept across reloads.
+  const [selectedPosters, setSelectedPosters] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('homeCsrinPosters') || '[]');
+      if (Array.isArray(saved)) setSelectedPosters(saved.filter((p): p is string => typeof p === 'string'));
+    } catch { /* ignore a bad saved value */ }
+  }, []);
+  /** Toggle one uploader in the filter; null clears it (everyone). */
+  const togglePoster = useCallback((name: string | null) => {
+    setSelectedPosters(prev => {
+      const next = name === null ? [] : prev.includes(name) ? prev.filter(p => p !== name) : [...prev, name];
+      try { localStorage.setItem('homeCsrinPosters', JSON.stringify(next)); } catch { /* storage full/blocked */ }
+      return next;
+    });
+  }, []);
+  const [posterMenuOpen, setPosterMenuOpen] = useState(false);
+  const posterMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!posterMenuOpen) return;
+    const onPointer = (e: PointerEvent) => {
+      if (!posterMenuRef.current?.contains(e.target as Node)) setPosterMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setPosterMenuOpen(false); };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [posterMenuOpen]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [trackedGames, setTrackedGames] = useState<Set<string>>(new Set());
@@ -119,6 +155,34 @@ function DashboardInner() {
   // listing the sites that came up empty so the user understands why
   // they're seeing other sources.
   const [fallbackFromSites, setFallbackFromSites] = useState<string[] | null>(null);
+
+  // The user's Online-Fix preference (from /api/user/me → preferences.
+  // releaseGroups). csrin flags Online-Fix/OFME/0xdeadcode releases, so we can
+  // honour "avoid online fixes" (hide them) or "prefer" (pick the Online-Fix
+  // variant when a game has both). Anonymous visitors get the neutral default.
+  const [releaseGroupPrefs, setReleaseGroupPrefs] = useState<{ avoidOnlineFixes: boolean; preferOnlineFixes: boolean }>({
+    avoidOnlineFixes: false,
+    preferOnlineFixes: false,
+  });
+  useEffect(() => {
+    if (status !== 'authenticated') {
+      setReleaseGroupPrefs({ avoidOnlineFixes: false, preferOnlineFixes: false });
+      return;
+    }
+    let cancelled = false;
+    fetch('/api/user/me')
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (cancelled || !data) return;
+        const rg = data.preferences?.releaseGroups || {};
+        setReleaseGroupPrefs({
+          avoidOnlineFixes: Boolean(rg.avoidOnlineFixes),
+          preferOnlineFixes: Boolean(rg.prioritize0xdeadcode || rg.prefer0xdeadcodeForOnlineFixes),
+        });
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [status]);
 
   const customGridStyle = buildCustomGridStyle(layoutMode, customCols, customRows);
   const defaultGridClass =
@@ -625,6 +689,16 @@ function DashboardInner() {
 
     const displayGames = useMemo(() => {
       const refinedGames = games.filter((game) => {
+        // Honour "avoid online fixes": drop csrin Online-Fix releases entirely.
+        if (releaseGroupPrefs.avoidOnlineFixes && game.siteType === 'csrin' && game.csrinOnlineFix) {
+          return false;
+        }
+        // Poster sub-filter: only cs.rin.ru posts by the picked uploaders. It
+        // lives under the CS.RIN site chip, so it only applies while that's on.
+        if (selectedSites.includes('csrin') && selectedPosters.length > 0) {
+          const poster = (game.csrinAuthor || game.csrinOriginalPoster || '').toLowerCase();
+          if (game.siteType !== 'csrin' || !selectedPosters.includes(poster)) return false;
+        }
         if (refineText.trim()) {
           const searchText = refineText.toLowerCase();
           return game.title.toLowerCase().includes(searchText) ||
@@ -660,13 +734,25 @@ function DashboardInner() {
         const candidatePreferred = PREFERRED_SOURCES.some(s => (game.source || '').toLowerCase().includes(s) || (game.siteType || '').toLowerCase().includes(s));
         const existingPreferred = existing ? PREFERRED_SOURCES.some(s => (existing.source || '').toLowerCase().includes(s) || (existing.siteType || '').toLowerCase().includes(s)) : false;
 
-        const shouldReplace =
-          // Preferred source always wins over non-preferred regardless of date
-          (candidatePreferred && !existingPreferred) ||
-          // Among same preference tier, newer date wins
-          (!candidatePreferred && existingPreferred ? false :
+        // When the same game has both a plain and an Online-Fix csrin variant,
+        // the user's setting picks which one represents it (only matters when
+        // neither side is a preferred skidrow source — that still wins first).
+        const candidateOF = game.siteType === 'csrin' && Boolean(game.csrinOnlineFix);
+        const existingOF = existing.siteType === 'csrin' && Boolean(existing.csrinOnlineFix);
+
+        let shouldReplace: boolean;
+        if (candidatePreferred !== existingPreferred) {
+          // Preferred source (skidrow) always wins over non-preferred.
+          shouldReplace = candidatePreferred;
+        } else if (candidateOF !== existingOF) {
+          // Same source tier, one Online-Fix and one not: honour the preference.
+          shouldReplace = releaseGroupPrefs.preferOnlineFixes ? candidateOF : !candidateOF;
+        } else {
+          // Otherwise newer date wins; a tie breaks toward the one with an image.
+          shouldReplace =
             (candidateDate > existingDate) ||
-            (candidateDate === existingDate && candidateHasImage && !existingHasImage));
+            (candidateDate === existingDate && candidateHasImage && !existingHasImage);
+        }
 
         if (shouldReplace) {
           grouped.set(groupKey, {
@@ -687,7 +773,28 @@ function DashboardInner() {
         const dateB = b.date ? new Date(b.date).getTime() : 0;
         return dateB - dateA;
       });
-    }, [games, refineText, extractAppId, searchQuery, showAllGames]);
+    }, [games, refineText, extractAppId, searchQuery, showAllGames, releaseGroupPrefs, selectedPosters, selectedSites]);
+
+    // Uploaders present in the loaded cs.rin.ru posts, busiest first. Picked
+    // posters stay listed even when the current feed has none of theirs.
+    const posterOptions = useMemo(() => {
+      const counts = new Map<string, { label: string; count: number }>();
+      for (const game of games) {
+        if (game.siteType !== 'csrin') continue;
+        const label = (game.csrinAuthor || game.csrinOriginalPoster || '').trim();
+        if (!label) continue;
+        const key = label.toLowerCase();
+        const entry = counts.get(key) || { label, count: 0 };
+        entry.count += 1;
+        counts.set(key, entry);
+      }
+      for (const key of selectedPosters) {
+        if (!counts.has(key)) counts.set(key, { label: key, count: 0 });
+      }
+      return Array.from(counts.entries())
+        .map(([key, v]) => ({ key, ...v }))
+        .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+    }, [games, selectedPosters]);
 
     // Track/untrack handlers
     const handleTrackGame = useCallback(async (game: Game, forceReplace = false) => {
@@ -695,6 +802,20 @@ function DashboardInner() {
         router.push('/auth/signin');
         return;
       }
+
+      // csrin cards carry a clean game title with the build/version held
+      // separately (csrinReleaseLabel), so the tracker's title-based version
+      // detection sees no version and records "unknown". Fold the normalised
+      // label back into the title for csrin so analyzeGameTitle can read it;
+      // cleanedTitle stays clean for matching and steamAppId drives Steam verify.
+      const csrinLabel = (game.csrinReleaseLabel || '')
+        .replace(/^\s*build\s*id\s*:?\s*/i, 'Build ')
+        .replace(/^\s*build\s*:?\s*/i, 'Build ')
+        .trim();
+      const baseTitle = game.originalTitle || game.title;
+      const trackingTitle = game.siteType === 'csrin' && csrinLabel
+        ? `${game.title} ${csrinLabel}`
+        : baseTitle;
 
       try {
         const response = await fetch('/api/tracking', {
@@ -704,8 +825,8 @@ function DashboardInner() {
           },
           body: JSON.stringify({
             gameId: game.id,
-            title: game.originalTitle || game.title, // Use original title for Steam verification
-            originalTitle: game.originalTitle || game.title, // Ensure we always have original title
+            title: trackingTitle, // csrin: clean name + version so the tracker reads a version
+            originalTitle: trackingTitle, // Ensure we always have original title
             cleanedTitle: game.title, // Pass the cleaned title separately
             steamAppId: extractAppId(game) || undefined,
             source: game.source,
@@ -947,6 +1068,7 @@ function DashboardInner() {
                   e.preventDefault();
                   setSearchQuery('');
                   setSelectedSites([]);
+                  togglePoster(null);
                   setRefineText('');
                   setShowRefine(false);
                   loadRecentGames();
@@ -959,6 +1081,76 @@ function DashboardInner() {
               </button>
             )}
           </div>
+          {/* cs.rin.ru poster sub-filter: a multi-select dropdown under the
+              site chips, shown only while CS.RIN is one of the selected sites. */}
+          {selectedSites.includes('csrin') && posterOptions.length > 0 && (
+            <div className="mt-3 flex items-center gap-2">
+              <span className="text-sm text-gray-700 dark:text-gray-300">CS.RIN poster</span>
+              <div ref={posterMenuRef} className="relative">
+                <button
+                  type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded={posterMenuOpen}
+                  onClick={() => setPosterMenuOpen(open => !open)}
+                  className={`flex items-center gap-2 px-3 py-1.5 text-sm rounded-lg border bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 ${
+                    selectedPosters.length > 0 ? 'border-purple-500' : 'border-gray-300 dark:border-gray-600'
+                  }`}
+                >
+                  <span className="max-w-[16rem] truncate">
+                    {selectedPosters.length === 0
+                      ? 'All posters'
+                      : selectedPosters
+                          .map(key => posterOptions.find(p => p.key === key)?.label || key)
+                          .join(', ')}
+                  </span>
+                  <svg className={`w-3.5 h-3.5 transition-transform ${posterMenuOpen ? 'rotate-180' : ''}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                    <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.06l3.71-3.83a.75.75 0 111.08 1.04l-4.25 4.39a.75.75 0 01-1.08 0L5.21 8.27a.75.75 0 01.02-1.06z" clipRule="evenodd" />
+                  </svg>
+                </button>
+                {posterMenuOpen && (
+                  <div
+                    role="listbox"
+                    aria-multiselectable="true"
+                    className="absolute left-0 z-30 mt-1 w-64 max-h-72 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 py-1 shadow-lg"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => togglePoster(null)}
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700"
+                    >
+                      <input type="checkbox" readOnly tabIndex={-1} checked={selectedPosters.length === 0} className="accent-purple-600" />
+                      All posters
+                    </button>
+                    <div className="my-1 border-t border-gray-200 dark:border-gray-700" />
+                    {posterOptions.map(p => (
+                      <button
+                        key={p.key}
+                        type="button"
+                        role="option"
+                        aria-selected={selectedPosters.includes(p.key)}
+                        onClick={() => togglePoster(p.key)}
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700"
+                      >
+                        <input type="checkbox" readOnly tabIndex={-1} checked={selectedPosters.includes(p.key)} className="accent-purple-600" />
+                        <span className="flex-1 truncate">{p.label}</span>
+                        <span className="text-xs text-gray-400">{p.count}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {selectedPosters.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => togglePoster(null)}
+                  className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-500"
+                  title="Show all posters"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          )}
         </div>
         {/* Error */}
         {error && (
@@ -1087,8 +1279,23 @@ function DashboardInner() {
                 </p>
               </div>
             ) : displayGames.length === 0 ? (
-              <div className="col-span-full text-center py-8 text-gray-500 dark:text-gray-400">
-                {error ? 'Failed to load games' : 'No games found'}
+              <div className="col-span-full flex flex-col items-center gap-3 py-8 text-center text-gray-500 dark:text-gray-400">
+                <p>{error ? 'Failed to load games' : 'No games found'}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (searchQuery.trim()) {
+                      searchGames();
+                    } else {
+                      clearHomeFeedCache();
+                      loadRecentGames(true);
+                    }
+                  }}
+                  disabled={loading}
+                  className="btn-glass min-h-[44px] text-sm disabled:opacity-50"
+                >
+                  Refresh
+                </button>
               </div>
             ) : (
               displayGames
@@ -1100,7 +1307,11 @@ function DashboardInner() {
                 .map((game: DisplayGame) => {
                   const trackState = getTrackState(game);
                   const resolvedAppId = extractAppId(game) || undefined;
-                  const cardLink = resolvedAppId ? `/appid/${resolvedAppId}` : game.link;
+                  // No Steam app ID (recomps, console ports...): look the game up on IGDB
+                  // for a page, falling back to the source post when IGDB has no match.
+                  const cardLink = resolvedAppId
+                    ? `/appid/${resolvedAppId}`
+                    : `/igdb?${new URLSearchParams({ title: game.originalTitle || game.title, src: game.link })}`;
                   return (
                     <GamePosterCard
                       key={game.displayKey}
@@ -1110,6 +1321,9 @@ function DashboardInner() {
                       link={cardLink}
                       sourceLink={game.link}
                       title={game.originalTitle || game.title}
+                      posterName={game.csrinAuthor || game.csrinOriginalPoster}
+                      versionLabel={game.csrinReleaseLabel}
+                      onlineFix={game.siteType === 'csrin' && Boolean(game.csrinOnlineFix)}
                       image={game.image}
                       badge={game.source}
                       badgeColor={trackState.isExactTracked ? 'purple' : trackState.isTrackedRelease ? 'green' : trackState.hasTrackedVariant ? 'yellow' : 'blue'}

@@ -19,6 +19,7 @@
  * inside an active long-poll wins. In practice, run one instance per token.
  */
 import { processTelegramUpdate, type TelegramUpdate } from './telegramBot';
+import { processSingleton } from './processSingleton';
 
 const TELEGRAM_API = 'https://api.telegram.org';
 const LONG_POLL_TIMEOUT_SECS = 30;
@@ -152,4 +153,4 @@ class TelegramPoller {
   }
 }
 
-export const telegramPoller = new TelegramPoller();
+export const telegramPoller = processSingleton('telegramPoller', () => new TelegramPoller());

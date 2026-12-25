@@ -13,6 +13,7 @@ BYPARR_URL / FLARESOLVERR_URL are accepted interchangeably. The exact Byparr
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import time
@@ -22,6 +23,21 @@ import httpx
 
 SITE_FETCH_TIMEOUT_MS = int(os.environ.get("SITE_FETCH_TIMEOUT_MS", "60000"))
 FLARE_TIMEOUT_MS = int(os.environ.get("FLARE_TIMEOUT_MS", "60000"))
+
+
+
+def _limit(name: str, default: int) -> int:
+    try:
+        return max(1, int(os.environ.get(name, "")))
+    except ValueError:
+        return default
+
+
+# Byparr and FlareSolverr start a whole browser per request and have no limit of
+# their own: a burst once opened 41 Firefoxes and ran the NAS out of memory.
+# Requests past this wait their turn here.
+SOLVER_CONCURRENCY = _limit("CF_SOLVER_CONCURRENCY", 3)
+_SOLVER_SLOTS = asyncio.Semaphore(SOLVER_CONCURRENCY)
 
 # `<pre>...</pre>` wrapper FlareSolverr puts around JSON API responses.
 _PRE_RE = re.compile(r"<pre[^>]*>([\s\S]*?)</pre>", re.IGNORECASE)
@@ -44,7 +60,7 @@ def flaresolverr_url() -> str:
 
 def byparr_url() -> str:
     """The Byparr endpoint, if configured — used as a fallback when FlareSolverr
-    can't get past a site (e.g. SteamDB)."""
+    can't get past a site (e.g. SkidrowReloaded)."""
     return (os.environ.get("BYPARR_URL") or "").strip()
 
 
@@ -125,16 +141,33 @@ _PERSIST_COOKIE_SESSIONS = {
 }
 
 
-async def solve_with_fallback(url: str, session: str = "default") -> FetchResult | None:
+# Solver that last got through, per session, so a site FlareSolverr can no
+# longer pass (skidrow) doesn't wait out its timeout on every request.
+_PREFERRED_SOLVER: dict[str, str] = {}
+
+
+async def solve_with_fallback(
+    url: str, session: str = "default", use_byparr: bool = True
+) -> FetchResult | None:
     """Try each configured solver until one returns a usable (non-challenge)
     response. FlareSolverr is tried first (it handles our API/RSS endpoints, e.g.
     SteamDB, that the browser-based Byparr times out on); Byparr is the fallback
-    for sites FlareSolverr can't get past. Returns the last attempt if all fail."""
+    for sites FlareSolverr can't get past. Returns the last attempt if all fail.
+
+    `use_byparr=False` is for feeds, which its Firefox downloads instead of
+    showing, so they always fail. Ignored when there is no other solver."""
     bases: list[str] = []
-    for candidate in (flaresolverr_url(), byparr_url(), solver_url()):
+    candidates = (flaresolverr_url(), byparr_url(), solver_url())
+    if not use_byparr and flaresolverr_url():
+        candidates = (flaresolverr_url(),)
+    for candidate in candidates:
         candidate = (candidate or "").strip()
         if candidate and candidate not in bases:
             bases.append(candidate)
+    preferred = _PREFERRED_SOLVER.get(session)
+    if preferred in bases:
+        bases.remove(preferred)
+        bases.insert(0, preferred)
     last: FetchResult | None = None
     for base in bases:
         resp = await solve_via_flaresolverr(url, session=session, base_url=base)
@@ -143,6 +176,7 @@ async def solve_with_fallback(url: str, session: str = "default") -> FetchResult
             and resp.ok
             and not has_cloudflare_protection(resp.status, resp.content_type, resp.text)
         ):
+            _PREFERRED_SOLVER[session] = base
             return resp
         last = resp
     return last
@@ -153,9 +187,11 @@ async def solve_via_flaresolverr(url: str, session: str = "default", base_url: s
     if not base:
         return None
 
+    # Longer than the solver's own limit, so its browser is gone by the time the
+    # slot is given to the next request.
     timeout = httpx.Timeout((FLARE_TIMEOUT_MS + 5000) / 1000)
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with _SOLVER_SLOTS, httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(
                 base,
                 headers={"Content-Type": "application/json"},

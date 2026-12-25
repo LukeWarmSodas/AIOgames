@@ -31,7 +31,10 @@ const resolverCache = new Map<string, CacheEntry>();
 const POSITIVE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const NEGATIVE_TTL_MS = 60 * 60 * 1000;
 
-const SIMILARITY_THRESHOLD = 0.45;
+// Correct pairs score 0.8+ once spelling variants are normalised, and wrong
+// ones sharing a word or two ("The Last Caretaker" / "The Last Station") score
+// around 0.5, which the old 0.45 accepted.
+const SIMILARITY_THRESHOLD = 0.8;
 const MAX_CANDIDATES = 8;
 const STEAM_SEARCH_URL = 'https://steamcommunity.com/actions/SearchApps/';
 const STEAM_SEARCH_TIMEOUT_MS = 5000;

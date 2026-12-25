@@ -1,15 +1,33 @@
+# VPS stack: the same all-in-one image as the NAS (Next.js frontend, FastAPI
+# backend and the built-in JDownloader in one container), with the VPS's port
+# and mounts. Put secrets in stack.env (MONGODB_URI, IGDB_*, CSRIN_USERNAME /
+# CSRIN_PASSWORD, TELEGRAM_BOT_TOKEN, ...).
+#
+# There is no login in this build, so anyone who can reach it controls the app,
+# including JDownloader accounts. Put a login in front of it before exposing it:
+# an access list in Nginx Proxy Manager or a Cloudflare Access policy.
 services:
   aiogames:
-    image: ${AIOGAMES_IMAGE:-ghcr.io/lukewarmsodas/aiogames:latest}
-    # The image builds with USER nextjs (uid 1001), so the bind mounts below
-    # would each have to be writable by that uid. Running as root instead means
-    # the host paths need no ownership changes. Drop this line to fall back to
-    # uid 1001 and chown the mounts on the host.
+    image: ${AIOGAMES_IMAGE:-aiogames:vps}
+    build:
+      context: .
+      dockerfile: Dockerfile.nas
     user: "0:0"
+    # Firefox (DataNodes resolver) crashes with the default 64 MB /dev/shm.
+    shm_size: 1gb
     ports:
       - "3001:3000"
+    env_file:
+      - stack.env
     environment:
       - NODE_ENV=production
+      # The backend now runs inside this container. Older VPS stack.env files
+      # point this at the separate backend container, so pin it here.
+      - BACKEND_INTERNAL_URL=http://127.0.0.1:8000
+      # The Atlas URI names no database; both halves must agree on this one.
+      - MONGODB_DB=${MONGODB_DB:-test}
+      # The address you open in a browser; used for links in notifications and RSS.
+      - NEXTAUTH_URL=${AIOGAMES_URL:-http://localhost:3001}
       - FLARESOLVERR_URL=http://flaresolverr:8191/v1
       - LIBRARY_ROOT=/library/games
       - LIBRARY_DOWNLOAD_ROOT=/downloads/games
@@ -20,62 +38,21 @@ services:
       # Opt in through stack.env. Both library mounts are writable so stale
       # archives can be removed from either location.
       # - LIBRARY_STALE_DELETE_ENABLED=true
+      # JDownloader settings, same as docker-compose.nas.yml.
       - JD2_AUTO_DOWNLOADS_ENABLED=true
-      # A path inside the JDownloader container, passed through its API.
-      # Package names do not create subdirectories; /output is the jlesage default.
-      - JD2_DOWNLOAD_ROOT=/output
       - JD2_AUTO_START=true
-      # When true, JD2_DOWNLOAD_ROOT wins over any Packagizer folder rule.
-      # Left false to preserve existing behaviour - set it if downloads are not
-      # landing under JD2_DOWNLOAD_ROOT.
-      - JD2_OVERWRITE_PACKAGIZER=false
-      # MyJDownloader credentials are primary. The local API is used only when
-      # the credential connection is unavailable. Credentials and fallback URL
-      # are loaded from stack.env so empty Compose defaults cannot override them.
-      - JD2_DEVICE_NAME=JDownloader@Docker
       - JD2_MONITOR_INTERVAL_MS=60000
-      # This JD2 instance removes successful entries from its download list.
-      - JD2_REMOVES_FINISHED=true
       - JD2_STALL_MINUTES=15
       - JD2_MISSING_JOB_MINUTES=10
-      - JD2_FALLBACK_ON_CAPTCHA=false
-      # Magnet / .torrent links are handed to qBittorrent instead of JD2.
-      # Reachable by service name when both share a docker network, same as
-      # FlareSolverr. Credentials go in stack.env, not here.
-      - QBITTORRENT_URL=http://qbitvpn:8080
-      - QBIT_CATEGORY=games
-      - QBIT_TAGS=aiogames
-      # Python backend (rewrite). The Next middleware proxies ported /api paths
-      # to this address and signs them with INTERNAL_API_SECRET (in stack.env).
-      - BACKEND_INTERNAL_URL=http://backend:8000
-    env_file:
-      - stack.env  # stack.env or .env
-      #- .env
+      - JD2_FALLBACK_ON_CAPTCHA=true
+      - JD2_JAVA_OPTS=-Xmx512m
     volumes:
+      # JDownloader.jar, its updates, accounts and download list.
+      - jd2:/data/jd2
       - /mnt/main/games:/library/games
       - /mnt/main/downloads:/downloads/games
+    stop_grace_period: 40s
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/api/health', (res) => { process.exit(res.statusCode === 200 ? 0 : 1) })"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 30s
 
-  # Python (FastAPI) backend for the rewrite. Deliberately has NO published
-  # ports: it is reachable only from the aiogames container over the compose
-  # network, which is what lets it trust the x-aio-user-* headers the Next
-  # middleware injects. Shares stack.env for MONGODB_URI + INTERNAL_API_SECRET.
-  backend:
-    image: ${AIOGAMES_BACKEND_IMAGE:-ghcr.io/lukewarmsodas/aiogames-backend:latest}
-    build:
-      context: ./backend
-    env_file:
-      - stack.env
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 20s
+volumes:
+  jd2:

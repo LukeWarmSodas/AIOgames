@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from fastapi import Depends, Header, HTTPException, status
 
 from .config import Settings, get_settings
+from .owner import get_owner_id
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,9 @@ async def get_current_user(
 
     if x_aio_internal_key != settings.internal_api_secret:
         raise _unauthorized("Missing or invalid internal key.")
+
+    if settings.single_user:
+        return CurrentUser(id=await get_owner_id(), role="owner")
 
     if not x_aio_user_id:
         raise _unauthorized("No authenticated user.")

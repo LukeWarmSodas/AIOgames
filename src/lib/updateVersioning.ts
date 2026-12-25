@@ -10,6 +10,7 @@
  * both so their verdicts agree.
  */
 
+import { isFollowPostSiteType } from './downloadSitePolicy';
 import { getPostDetails } from './gameapi';
 import { cleanGameTitle, resolveComparableVersionData } from '../utils/steamApi';
 import logger from '../utils/logger';
@@ -29,6 +30,8 @@ export interface GameSearchResult {
     url: string;
     type: string;
   }>;
+  /** csrin link containers (FileCrypt) that a person has to open by hand. */
+  csrinManualLinks?: Array<{ service: string; url: string; type?: string }>;
 }
 
 export interface VersionInfo {
@@ -73,7 +76,10 @@ export async function fetchDownloadLinks(game: GameSearchResult): Promise<Array<
       return [];
     }
 
-    if (siteType === 'dodi') {
+    // Forum and obfuscated sites: whatever links exist came with the post from
+    // its own scraper. Re-reading the page generically picked up stray magnet
+    // links from cs.rin.ru threads that only offer a FileCrypt container.
+    if (isFollowPostSiteType(siteType)) {
       return [];
     }
     

@@ -8,6 +8,7 @@ import { cleanGameTitle, cleanGameTitlePreserveEdition, decodeHtmlEntities, reso
 import logger from '../../../../utils/logger';
 import { sendUpdateNotification, createUpdateNotificationData } from '../../../../utils/notifications';
 import { searchGames, getRecentUploads } from '../../../../lib/gameapi';
+import { fetchCsrinSearchFromBackend, isPatchRelease, withVersionBearingTitle } from '../../../../lib/csrinBackend';
 import { syncRssDownloadLinksCache } from '../../../../lib/trackedGameDownloadLinks';
 import { dispatchAutoDownloadToJd2 } from '../../../../lib/jd2AutoDownloads';
 import { getCachedRecent } from '../../../../lib/recentUploadsState';
@@ -436,6 +437,30 @@ export async function POST(request: Request) {
           logger.debug(`📰 Added from recent feed (sim=${sim.toFixed(2)}): "${post.title}"`);
         }
       }
+    }
+
+    // cs.rin.ru update candidates come from the Python backend (the Node csrin
+    // parser never worked against the live forum). Search by the best available
+    // title, keep only reasonably similar matches, and fold each candidate's
+    // release label into its title so the version + similarity logic below reads
+    // it just like any other source.
+    try {
+      const csrinPosts = await fetchCsrinSearchFromBackend(cleanSteamTitle || cleanTitle);
+      let added = 0;
+      for (const post of csrinPosts) {
+        const postClean = cleanGameTitle(decodeHtmlEntities(post.title));
+        const sim = Math.max(
+          calculateGameSimilarity(cleanTitle, postClean),
+          cleanSteamTitle ? calculateGameSimilarity(cleanSteamTitle, postClean) : 0
+        );
+        if (sim >= 0.70) {
+          mergedResults.push(withVersionBearingTitle(post) as unknown as GameSearchResult);
+          added++;
+        }
+      }
+      logger.debug(`🎯 cs.rin.ru backend search added ${added}/${csrinPosts.length} candidate(s)`);
+    } catch (e) {
+      logger.warn('cs.rin.ru backend search failed:', e);
     }
 
     // Extract results from merged API responses
@@ -942,17 +967,25 @@ export async function POST(request: Request) {
                 }
               }
 
-              try {
-                await dispatchAutoDownloadToJd2({
-                  userId: game.userId.toString(),
-                  trackedGameId: String(game._id),
-                  gameTitle: game.title,
-                  version: decodedTitle,
-                  gameLink: result.link,
-                  downloadLinks: fullDownloadLinks,
-                });
-              } catch (autoDownloadError) {
-                logger.error(`Auto-download dispatch failed for ${game.title}:`, autoDownloadError);
+              if (isPatchRelease(result)) {
+                logger.info(`Not auto-downloading ${game.title} ${decodedTitle}: it is a patch that needs the previous version`);
+                await TrackedGame.updateOne(
+                  { _id: game._id },
+                  { $set: { patchSkippedLink: result.link, patchSkippedVersion: decodedTitle } },
+                );
+              } else {
+                try {
+                  await dispatchAutoDownloadToJd2({
+                    userId: game.userId.toString(),
+                    trackedGameId: String(game._id),
+                    gameTitle: game.title,
+                    version: decodedTitle,
+                    gameLink: result.link,
+                    downloadLinks: fullDownloadLinks,
+                  });
+                } catch (autoDownloadError) {
+                  logger.error(`Auto-download dispatch failed for ${game.title}:`, autoDownloadError);
+                }
               }
 
               if (!hasEmbeddedLinks && !rssFilledFromAutoDownloadFetch) {
@@ -974,6 +1007,7 @@ export async function POST(request: Request) {
                   gameLink: result.link,
                   imageUrl: result.image ?? undefined,
                   downloadLinks: fullDownloadLinks,
+                  manualLinks: result.csrinManualLinks,
                   previousVersion: game.lastKnownVersion || game.title,
                   trackedGameId: String(game._id),
                 });

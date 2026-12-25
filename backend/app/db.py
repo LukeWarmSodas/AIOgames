@@ -23,10 +23,13 @@ async def init_db() -> None:
         raise RuntimeError("MONGODB_URI is not set")
 
     _client = AsyncIOMotorClient(settings.mongodb_uri)
-    # Prefer an explicit db name, else the one embedded in the URI.
-    database = _client[settings.mongodb_db] if settings.mongodb_db else _client.get_default_database()
-    if database is None:
-        raise RuntimeError("No database in MONGODB_URI and MONGODB_DB is unset")
+    # Prefer an explicit db name, else the one embedded in the URI, else "test",
+    # which is what the frontend's driver falls back to. Both must agree.
+    database = (
+        _client[settings.mongodb_db]
+        if settings.mongodb_db
+        else _client.get_default_database(default="test")
+    )
 
     await init_beanie(database=database, document_models=DOCUMENT_MODELS)
 

@@ -10,6 +10,12 @@ import './net';
 
 import { filterGamesBySearchQuery } from '../../utils/searchQueryFilter';
 import {
+  fetchCsrinRecentFromBackend,
+  fetchCsrinSearchFromBackend,
+  fetchPostDetailsFromBackend,
+  fetchSkidrowRecentFromBackend,
+} from '../csrinBackend';
+import {
   SITE_CONFIGS as _SITE_CONFIGS,
   MAX_POSTS_PER_SITE as _MAX_POSTS_PER_SITE,
   fetchSteamrip,
@@ -20,7 +26,6 @@ import {
   isValidImageUrl,
   fetchOnlineFixRecent,
   fetchOnlineFixSearch,
-  fetchCsrinSearch,
   siteFetch,
 } from './helpers.js';
 
@@ -122,7 +127,7 @@ async function searchSite(siteConfig: SiteConfig, searchQuery: string): Promise<
     }
 
     if (siteConfig.type === 'csrin') {
-      return await fetchCsrinSearch(searchQuery);
+      return await fetchCsrinSearchFromBackend(searchQuery) as unknown as TransformedPost[];
     }
 
     const baseParams = new URLSearchParams({
@@ -198,6 +203,15 @@ async function fetchRecentFromSite(siteConfig: SiteConfig): Promise<TransformedP
     // the forum on every home-page refresh.
     if (siteConfig.type === 'csrin') {
       return [];
+    }
+
+    // SkidRow recent uploads come from the Python backend (it owns skidrow
+    // scraping + the CF solver). The Next recent pipeline still applies its own
+    // cleanTitle + IGDB/Steam enrichment on top of these.
+    if (siteConfig.type === 'skidrow') {
+      const maxPosts = MAX_POSTS_PER_SITE[siteConfig.type] || MAX_POSTS_PER_SITE.default;
+      const posts = await fetchSkidrowRecentFromBackend(maxPosts);
+      return dropSiteMetaPosts('skidrow', posts as unknown as TransformedPost[]);
     }
 
     const params = new URLSearchParams({
@@ -412,6 +426,19 @@ export async function getRecentUploadsForSite(
   }
 
   try {
+    // The normal bulk path fetches CS.RIN separately through its Python
+    // backend. Per-site recovery must do the same, otherwise it returns an
+    // empty legacy result and overwrites the cached CS.RIN cards with `[]`.
+    if (siteConfig.type === 'csrin') {
+      const results = await fetchCsrinRecentFromBackend(true);
+      return {
+        success: true,
+        site: siteKey,
+        results: results as unknown as TransformedPost[],
+        count: results.length,
+      };
+    }
+
     const results = await fetchRecentFromSite(siteConfig);
     return { success: true, site: siteKey, results, count: results.length };
   } catch (error) {
@@ -450,6 +477,18 @@ export async function getPostDetails(postId: string, site: string): Promise<Post
   const siteConfig = SITE_CONFIGS[site] as SiteConfig | undefined;
   if (!siteConfig) {
     return { success: false, cached: false, error: `Invalid site: ${site}` };
+  }
+
+  // Covers every server-side caller (auto-download, JD2 send, RSS), not just
+  // the /links route, so none of them fall back to the retired Node scraper.
+  if (siteConfig.type === 'skidrow') {
+    const result = await fetchPostDetailsFromBackend(site, postId);
+    return {
+      success: result.success,
+      post: result.post as unknown as TransformedPost | undefined,
+      cached: false,
+      error: result.error,
+    };
   }
 
   try {

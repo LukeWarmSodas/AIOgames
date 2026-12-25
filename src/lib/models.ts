@@ -503,6 +503,13 @@ const trackedGameSchema = new mongoose.Schema({
       }
     }]
   },
+  /**
+   * Set when an approved update was a delta patch and so not auto-downloaded.
+   * Uploaders often edit that same post into the full release later; each
+   * check looks the post up again and sends it once it is no longer a patch.
+   */
+  patchSkippedLink: { type: String, default: null },
+  patchSkippedVersion: { type: String, default: null },
   /** Snapshot for RSS readers — filled when games are added/updated (avoids scraping on every RSS fetch). */
   rssCachedDownloadLinks: [{
     service: {
@@ -824,10 +831,12 @@ const autoDownloadJobSchema = new mongoose.Schema({
     required: true,
     index: true
   },
+  // Null for a send from search or the home feed: the job is then identified
+  // by the post (gameLink) alone, so it still gets monitoring and failover.
   trackedGameId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'TrackedGame',
-    required: true,
+    default: null,
     index: true
   },
   gameTitle: {
@@ -848,7 +857,9 @@ const autoDownloadJobSchema = new mongoose.Schema({
   },
   downloader: {
     type: String,
-    enum: ['jd2-api', 'qbittorrent', 'mixed'],
+    // 'jd2-folderwatch' is from older versions; jobs that carry it must still
+    // save, or the library scanner fails to import the game they downloaded.
+    enum: ['jd2-api', 'jd2-folderwatch', 'qbittorrent', 'mixed'],
     default: 'jd2-api'
   },
   status: {
@@ -870,7 +881,9 @@ const autoDownloadJobSchema = new mongoose.Schema({
   downloadLinks: [{
     service: String,
     url: String,
-    type: String,
+    // Must be nested: a bare `type: String` makes Mongoose read the whole array
+    // as [String], and saving any job that has links then throws.
+    type: { type: String },
     hostKey: String
   }],
   currentHost: {
@@ -880,6 +893,14 @@ const autoDownloadJobSchema = new mongoose.Schema({
   attemptedHosts: [{
     type: String
   }],
+  // Links already handed to JD2, so failover tries the next one in post order.
+  attemptedUrls: [{
+    type: String
+  }],
+  // When JD2 started waiting for a captcha, for the captcha fallback timer.
+  captchaSince: {
+    type: Date
+  },
   jdPackageId: {
     type: String,
     default: ''

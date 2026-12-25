@@ -8,6 +8,8 @@ import { ConfirmProvider } from "../contexts/ConfirmContext";
 import { NotificationContainer } from "../components/NotificationContainer";
 import { Navigation } from "../components/Navigation";
 import { Footer } from "../components/Footer";
+import { DatanodesChecksBanner } from "../components/DatanodesChecksBanner";
+import { HostCheckPopup } from "../components/HostCheckPopup";
 import './init'; // Initialize background services including scheduler
 
 const geistSans = Geist({
@@ -41,17 +43,19 @@ export default function RootLayout({
   return (
   <html lang="en" className="dark">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-hero text-slate-900 dark:text-slate-100 min-h-screen flex flex-col`}
+        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-hero text-slate-900 dark:text-slate-100 min-h-screen flex flex-col pb-16 md:pb-0`}
       >
         <AuthProvider>
           <ThemeProvider>
             <NotificationProvider>
               <ConfirmProvider>
                 <Navigation />
+                <DatanodesChecksBanner />
                 <div className="animate-fade-in flex-1">
                   {children}
                 </div>
                 <Footer />
+                <HostCheckPopup />
                 <NotificationContainer />
               </ConfirmProvider>
             </NotificationProvider>

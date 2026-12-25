@@ -6,8 +6,10 @@
 import connectDB from '../lib/db';
 import { TrackedGame } from '../lib/models';
 import { libraryWatcher } from '../lib/libraryWatcher';
+import { repairTruncatedTitles } from '../lib/titleRepair';
 import { getLocalProfile } from '../lib/localProfile';
 import logger from '../utils/logger';
+import { processSingleton } from './processSingleton';
 
 interface ScheduledCheck {
   userId: string;
@@ -103,7 +105,8 @@ class UpdateScheduler {
 
     // Let JD2 ingest startup API jobs before the first status query.
     setTimeout(() => void this.monitorJd2(), 45_000);
-    void libraryWatcher.start();
+    // The library scan matches on cleaned titles, so repair those first.
+    void this.repairTitles().finally(() => libraryWatcher.start());
     
     logger.info('✅ Update scheduler started successfully');
   }
@@ -270,6 +273,16 @@ class UpdateScheduler {
 
     } catch (error) {
       logger.error(`❌ Failed to perform update check for user ${userId}:`, error);
+    }
+  }
+
+  /** Restore titles truncated by an earlier cleanGameTitle bug. */
+  private async repairTitles(): Promise<void> {
+    try {
+      await connectDB();
+      await repairTruncatedTitles();
+    } catch (error) {
+      logger.error('Title repair failed:', error);
     }
   }
 
@@ -516,7 +529,7 @@ class UpdateScheduler {
 }
 
 // Create singleton instance
-export const updateScheduler = new UpdateScheduler();
+export const updateScheduler = processSingleton('updateScheduler', () => new UpdateScheduler());
 
 // Handle graceful shutdown
 if (typeof process !== 'undefined') {
