@@ -8,12 +8,11 @@ import { autoVerifyWithSteamLadderForTrack } from '../../../utils/autoSteamVerif
 import { resolveIGDBImage } from '../../../utils/igdb';
 import { updateScheduler } from '../../../lib/scheduler';
 import { analyzeGameTitle } from '../../../utils/versionDetection';
-import { searchGOGDBIndex, getLatestGOGVersion, initializeGOGDB } from '../../../utils/gogdbIndex';
 import { syncRssDownloadLinksCache } from '../../../lib/trackedGameDownloadLinks';
 import { buildLibraryMatchMap } from '../../../lib/libraryMatching';
 import { normalizeLibraryTitle } from '../../../lib/libraryTitle';
 
-/** Steam auto-verify + GOG + version detection can exceed the default serverless limit. */
+/** Steam auto-verify + version detection can exceed the default serverless limit. */
 export const maxDuration = 120;
 
 /**
@@ -59,7 +58,7 @@ export async function GET() {
       // feature depending on it silently no-ops (that's how the UPDATE badge and
       // the "Updated" sort were both dead).
       .select(
-        'gameId title originalTitle cleanedTitle priority source image description gameLink lastKnownVersion steamAppId steamName steamVerified gogVerified gogProductId gogName gogVersion gogBuildId gogLastChecked buildNumberVerified currentBuildNumber buildNumberSource versionNumberVerified currentVersionNumber versionNumberSource lastVersionDate dateAdded lastChecked notificationsEnabled checkFrequency updateHistory latestApprovedUpdate hasNewUpdate newUpdateSeen isActive'
+        'gameId title originalTitle cleanedTitle priority source image description gameLink lastKnownVersion steamAppId steamName steamVerified buildNumberVerified currentBuildNumber buildNumberSource versionNumberVerified currentVersionNumber versionNumberSource lastVersionDate dateAdded lastChecked notificationsEnabled checkFrequency updateHistory latestApprovedUpdate hasNewUpdate newUpdateSeen isActive'
       )
       .sort({ dateAdded: -1 })
       .lean();
@@ -341,52 +340,6 @@ export async function POST(request: NextRequest) {
     });
 
     await trackedGame.save();
-
-    // Attempt automatic GOG verification FIRST (priority over Steam)
-    try {
-      await initializeGOGDB();
-      logger.info(`🔍 Auto GOG verification for newly added game: "${originalTitle || title}"`);
-      
-      const titleForGOG = (originalTitle || title || '').trim();
-      let gogResults = await searchGOGDBIndex(titleForGOG, 5);
-      if (gogResults.length === 0) {
-        const gogAlt = cleanGameTitle(titleForGOG);
-        if (gogAlt && gogAlt !== titleForGOG.toLowerCase().replace(/\s+/g, ' ').trim()) {
-          gogResults = await searchGOGDBIndex(gogAlt, 5);
-        }
-      }
-      
-      if (gogResults.length > 0) {
-        // Find best match (exact or highest similarity)
-        const bestMatch = gogResults.find(game => 
-          game.title.toLowerCase() === titleForGOG.toLowerCase()
-        ) || gogResults[0];
-        
-        // Get latest version info
-        const latestVersion = await getLatestGOGVersion(bestMatch.id, 'windows');
-        
-        if (latestVersion) {
-          trackedGame.gogVerified = true;
-          trackedGame.gogProductId = bestMatch.id;
-          trackedGame.gogName = bestMatch.title;
-          trackedGame.gogVersion = latestVersion.version;
-          trackedGame.gogBuildId = latestVersion.buildId;
-          trackedGame.gogLastChecked = new Date();
-          
-          logger.info(`✅ Auto GOG verification successful for "${title}": ${bestMatch.title} (ID: ${bestMatch.id})`);
-          if (latestVersion.version) {
-            logger.info(`📦 GOG Latest Version: ${latestVersion.version}`);
-          }
-          
-          await trackedGame.save();
-        }
-      } else {
-        logger.debug(`ℹ️ No GOG match found for "${title}"`);
-      }
-    } catch (gogError) {
-      logger.warn(`⚠️ Auto GOG verification error for "${title}":`, gogError);
-      // Don't fail the entire request if GOG verification fails
-    }
 
     // Attempt automatic Steam verification
     try {

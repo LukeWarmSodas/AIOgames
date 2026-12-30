@@ -22,8 +22,7 @@ _PROJECTION = {
     for field in (
         "gameId", "title", "originalTitle", "cleanedTitle", "priority", "source",
         "image", "description", "gameLink", "lastKnownVersion", "steamAppId",
-        "steamName", "steamVerified", "gogVerified", "gogProductId", "gogName",
-        "gogVersion", "gogBuildId", "gogLastChecked", "buildNumberVerified",
+        "steamName", "steamVerified", "buildNumberVerified",
         "currentBuildNumber", "buildNumberSource", "versionNumberVerified",
         "currentVersionNumber", "versionNumberSource", "lastVersionDate",
         "dateAdded", "lastChecked", "notificationsEnabled", "checkFrequency",

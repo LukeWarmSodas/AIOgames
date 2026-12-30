@@ -6,7 +6,6 @@ import { useParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { GameDownloadLinks } from '../../../components/GameDownloadLinks';
 import { SteamVerification } from '../../../components/SteamVerification';
-import GOGVerification from '../../../components/GOGVerification';
 import { SmartVersionVerification } from '../../../components/SmartVersionVerification';
 import { NotificationToggle } from '../../../components/NotificationToggle';
 import { cleanGameTitle } from '../../../utils/steamApi';
@@ -92,12 +91,6 @@ interface GameDetailsResponse {
   steamVerified?: boolean;
   steamAppId?: number;
   steamName?: string;
-  gogVerified?: boolean;
-  gogProductId?: number;
-  gogName?: string;
-  gogVersion?: string;
-  gogBuildId?: string;
-  gogLastChecked?: string;
   buildNumberVerified?: boolean;
   currentBuildNumber?: string;
   versionNumberVerified?: boolean;
@@ -156,7 +149,6 @@ export default function AppIdDetailPage() {
   const [markLatestError, setMarkLatestError] = useState('');
   const [markLatestSuccess, setMarkLatestSuccess] = useState('');
   const [steamLatest, setSteamLatest] = useState<{ version?: string; build?: string; link?: string }>({});
-  const [gogLatest, setGogLatest] = useState<{ version?: string; buildId?: string; date?: string }>({});
 
   useEffect(() => {
     const controller = new AbortController();
@@ -460,7 +452,7 @@ export default function AppIdDetailPage() {
     const loadLatestVerificationData = async () => {
       if (!game?.isTracked) return;
 
-      if (game.steamAppId && (game.steamVerified || game.gogVerified)) {
+      if (game.steamAppId && game.steamVerified) {
         try {
           const steamResponse = await fetch(`/api/steamdb?action=updates&appId=${game.steamAppId}&limit=1`, { signal });
           if (steamResponse.ok && !signal.aborted) {
@@ -478,28 +470,6 @@ export default function AppIdDetailPage() {
           // ignore
         }
       }
-
-      if (game.gogVerified && game.gogProductId && game.gogProductId !== -1) {
-        try {
-          const gogResponse = await fetch(`/api/gogdb?action=version&productId=${game.gogProductId}&os=windows`, {
-            cache: 'default',
-            next: { revalidate: 3600 },
-            signal,
-          });
-          if (gogResponse.ok && !signal.aborted) {
-            const gogData = await gogResponse.json();
-            if (gogData?.success && (gogData?.version || gogData?.buildId) && !signal.aborted) {
-              setGogLatest({
-                version: gogData.version,
-                buildId: gogData.buildId,
-                date: gogData.date,
-              });
-            }
-          }
-        } catch {
-          // ignore
-        }
-      }
     };
 
     loadLatestVerificationData();
@@ -507,18 +477,18 @@ export default function AppIdDetailPage() {
     return () => {
       controller.abort();
     };
-  }, [game?.isTracked, game?.steamAppId, game?.steamVerified, game?.gogVerified, game?.gogProductId]);
+  }, [game?.isTracked, game?.steamAppId, game?.steamVerified]);
 
   const installedVersion = formatVersion(game?.currentVersionNumber, game?.currentBuildNumber);
   const latestVersion = formatVersion(
-    steamLatest.version || gogLatest.version,
-    steamLatest.build || gogLatest.buildId,
+    steamLatest.version,
+    steamLatest.build,
   );
   const installedBuild = game?.currentVersionNumber && game?.currentBuildNumber ? `Build ${game.currentBuildNumber}` : '';
-  const latestBuildId = steamLatest.build || gogLatest.buildId;
-  const latestBuild = (steamLatest.version || gogLatest.version) && latestBuildId ? `Build ${latestBuildId}` : '';
+  const latestBuildId = steamLatest.build;
+  const latestBuild = steamLatest.version && latestBuildId ? `Build ${latestBuildId}` : '';
   const latestFound = game?.updateHistory?.find(item => item.dateFound)?.dateFound;
-  const latestSourceName = steamLatest.version || steamLatest.build ? 'Steam' : gogLatest.version || gogLatest.buildId ? 'GOG' : '';
+  const latestSourceName = steamLatest.version || steamLatest.build ? 'Steam' : '';
   const displayName = game ? (game.steamVerified && game.steamName ? game.steamName : game.name) : '';
 
   return (
@@ -635,12 +605,6 @@ export default function AppIdDetailPage() {
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-success-600/40 bg-success-50 dark:bg-success-900/30 px-3 py-1 text-xs font-semibold text-success-700 dark:text-success-300">
                     <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
                     Steam verified
-                  </span>
-                )}
-                {game.gogVerified && game.gogProductId !== -1 && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-success-600/40 bg-success-50 dark:bg-success-900/30 px-3 py-1 text-xs font-semibold text-success-700 dark:text-success-300">
-                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
-                    GOG verified
                   </span>
                 )}
                 {game.isTracked && (
@@ -1006,20 +970,6 @@ export default function AppIdDetailPage() {
                     steamLatestBuild={steamLatest.build}
                     steamLatestLink={steamLatest.link}
                     onVerificationUpdate={handleVerificationUpdate}
-                  />
-
-                  <GOGVerification
-                    gameId={game.trackedGameId}
-                    gameTitle={game.title || game.name}
-                    currentGogId={game.gogProductId}
-                    currentGogName={game.gogName}
-                    isVerified={game.gogVerified}
-                    gogLatestVersion={gogLatest.version}
-                    gogLatestBuildId={gogLatest.buildId}
-                    gogLatestDate={gogLatest.date}
-                    trackedVersion={game.currentVersionNumber}
-                    trackedBuildId={game.currentBuildNumber}
-                    onVerificationComplete={loadGameByAppId}
                   />
 
                   <SmartVersionVerification
