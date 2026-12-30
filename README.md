@@ -1,12 +1,16 @@
 ﻿# 🎮 AIO-Games — Game Update Tracker
 
-A self-hosted Next.js app that monitors game updates across 8+ sites, verifies versions against Steam, and sends instant Telegram/push notifications when new releases drop.
+A self-hosted game update tracker for your NAS. It watches SkidRow and CS.RIN.RU for new releases, matches them to Steam and IGDB, checks the games in your local library, and pings you on Telegram when one of your tracked games gets an update.
+
+`main` is the **NAS edition**: one container, no accounts, built to sit on your home network next to your game library.
 
 **[🌐 Live Demo](https://aiogames.iforgor.cc)**
 
-> The demo is for testing — self-host for reliable long-term use.
+> The demo runs the public build, not this NAS edition, and is for testing only — self-host for reliable long-term use.
 
 ## 🖼️ Screenshots
+
+> These were taken before the "polished glass" redesign, so the current look is different.
 
 | Platform | Home | Tracking | Downloads |
 |----------|------|----------|-----------|
@@ -15,149 +19,154 @@ A self-hosted Next.js app that monitors game updates across 8+ sites, verifies v
 
 ---
 
-## ✨ Features (v2.0)
+## ✨ Features
 
-### Core
-- **Multi-Site Monitoring** — SteamRip, SteamUnderground, SkidRow, FreeGOG, ReloadedSteam, Online-Fix, DODI-Repacks, FitGirl-Repacks, CS.RIN.RU
-- **Multi-Site Search Filter** — Pick any combination of sites from the home page (e.g. `?site=steamrip,skidrow`); default search excludes high-cost sources like CS.RIN.RU unless explicitly opted into
-- **Comprehensive Search Pagination** — Searches walk every page of matching results per site (WordPress REST `X-WP-TotalPages` with parallel fan-out), up to 10 pages × 100 per site, instead of silently truncating at the first page
-- **Auto-Fallback Search** — When a filtered site returns zero results (e.g. SkidRow's WP search missing a scene-format title), the search auto-widens to all sites and shows a banner explaining what happened
-- **Smart Version Detection** — Semantic versions, build numbers, date-based versions, scene group tags, and 50+ release format patterns
-- **Automatic Update Scheduling** — Built-in background scheduler, per-game frequency, no cron jobs
-- **Download Links** — One-click download link extraction with 30+ file host support (Mega, Mediafire, Pixeldrain, etc.)
-- **Follow-Post Sites** — DODI-Repacks and CS.RIN.RU don't expose machine-readable download lists; the UI surfaces a clear "open the original post" CTA instead of attempting a failing scrape
+### Discovery
+- **Home feed** — Recent SkidRow PC uploads from the last 24 hours plus the newest CS.RIN.RU releases, with search across both sources
+- **Site filter** — Pick SkidRow, CS.RIN.RU or both (`?site=skidrow,csrin`). If a filtered search comes back empty it widens to every site and tells you why
+- **CS.RIN.RU poster filter** — A dropdown under the CS.RIN chip lists the uploaders in the current feed with their post counts; pick some to see only their posts. Your choice survives reloads
+- **Release preferences** — Avoid online fixes, prefer 0xdeadcode releases for online fixes, avoid repacks, or show repacks only (Settings → Discovery)
+- **Smart version detection** — Semantic versions, build numbers, date-based versions, scene group tags and 50+ release name formats, plus version numbers read from CS.RIN.RU patch posts
 
-### Verification & Matching
-- **Steam Auto-Verification** — Automatic appid resolution with configurable confidence threshold
-- **SteamDB Monitoring** — Real-time RSS-based Steam update tracking with build number comparison
-- **IGDB Integration** — Twitch/IGDB metadata lookup for cover art, genres, and release dates
-- **Roman Numeral Search** — Searches both "Schedule 1" and "Schedule I" to find Steam listings
-- **Sequel & DLC Detection** — Automatically identifies numbered sequels, expansions, remasters, and definitive editions
+### Library & Tracking
+- **Library page** — Your tracked games with their update status, a **Check Updates** button and a **Scan Library** button
+- **NAS library scan** — Point `LIBRARY_ROOT` (and optionally `LIBRARY_DOWNLOAD_ROOT`) at your game folders, and tracked games you already have get marked as installed. A watcher rescans when files change
+- **Keep-latest cleanup** — Opt in with `LIBRARY_STALE_DELETE_ENABLED=true` to delete older archives of a game and keep only the newest (`LIBRARY_STALE_KEEP_COUNT`, default 1). Patch archives, extracted folders and multi-part sets are never touched
+- **Updates page** — Shows the 2 newest updates per game
+- **Automatic update checks** — A built-in background scheduler checks tracked games every hour, no cron needed
+- **Per-game alerts** — Turn notifications on or off for each tracked game
 
-### Notifications & Approval
-- **Telegram Notifications** — Instant alerts with game images via a shared bot. Uses `getUpdates` long-poll on the server (no public URL or webhook setup needed)
-- **Web Push Notifications** — Browser notifications via service worker
-- **Admin Approval System** — Vote-based multi-admin approval for pending updates via Telegram
-- **Auto-Approval** — Configurable threshold for automatic update approval when version confidence is high
+### Game Pages
+- **Steam game pages** — `/appid/{id}` with the game's art, version history, installed vs latest version, and a Sources and alerts panel
+- **Ratings** — Metacritic critic score, IGDB user rating (with the critic aggregate) and Steam's review summary, with SteamSpy as a fallback
+- **Non-Steam games** — Games with no Steam app (recomps, console ports) get an IGDB-based page at `/appid/igdb-<id>` and can be tracked too
 
-### Management
-- **Owner/Admin/User Roles** — Role-based permissions with ban/unban and user management
-- **Per-Game Pages** — `/appid/{id}` detail pages with Steam data, version history, and download links
-- **Persistent Layout Preferences** — Layout mode (grid/horizontal), grid columns/rows, sort order, and "Show advanced" are saved per account so they follow you across logins, reloads, and devices. Homepage layout options are hidden behind an "Edit Layout" toggle so the controls stay out of the way until you need them
-- **Title Cleaning** — Strips scene tags, platform indicators, and release group names for clean display
-- **AI-Powered Analysis** — Optional AI integration for intelligent title analysis and update detection
+### Matching
+- **Steam auto-verification** — Resolves Steam app IDs with a confidence threshold
+- **SteamDB monitoring** — Reads SteamDB build history through the Python backend to compare build numbers
+- **IGDB integration** — Cover art, genres, platforms, companies, release dates and ratings
+- **Roman numeral search** — Searches both "Schedule 1" and "Schedule I"
+- **Sequel & DLC detection** — Spots numbered sequels, expansions, remasters and definitive editions
+- **Title cleaning** — Strips scene tags, platform tags and release group names for clean display
 
-### Deployment
-- **Docker Ready** — Production and development compose files with MongoDB
-- **Electron Desktop App** — Standalone Windows app with auto-updater from GitHub releases
-- **Built-In Source Scraper** — Game/source scraping and Steam data proxy run inside the app
+### Notifications
+- **Telegram** — Update alerts with game art through a shared bot. Uses `getUpdates` long-polling, so no public URL or webhook is needed
+- **RSS feeds** — Personal update feeds you can manage from Settings → Feeds
+
+### Maintenance
+- **Maintenance page** — Library stats, title editing for tracked games, and the trusted CS.RIN.RU poster list (posts from trusted posters rank first)
 
 ---
 
-## 🚀 Quick Start
+## 🏗️ How It Fits Together
+
+One container runs two processes:
+
+| Part | What it does |
+|------|--------------|
+| **Next.js frontend** (port 3000) | The UI, most API routes, the scheduler and the Telegram bot |
+| **FastAPI backend** (`127.0.0.1:8000`, never published) | SkidRow and CS.RIN.RU scraping, Cloudflare solving, SteamDB build history and tracking reads |
+
+The Next.js middleware forwards the ported `/api` routes to the backend and signs them with an internal key that's generated fresh on every start. If either process dies, the container exits so Docker's restart policy brings both back.
+
+---
+
+## 🚀 Quick Start (NAS)
 
 ### Prerequisites
-- Node.js 18+
-- MongoDB instance (or use the Docker compose)
-- No separate gameapi worker is required; the source scraper is built into AIOgames.
+- Docker with Compose
+- A MongoDB instance (MongoDB Atlas works fine)
+- A FlareSolverr container reachable as `flaresolverr` on the same Docker network (Byparr optional), for SkidRow's Cloudflare check
 
-### Docker (Recommended)
+### Run it
 
 ```bash
-git clone https://github.com/darkmaster420/AIOgames.git
+git clone https://github.com/LukeWarmSodas/AIOgames.git
 cd AIOgames
 
-# Configure .env (see Environment section below)
-
-docker compose -f docker-compose.production.yml up -d
+# Put your secrets in stack.env (see below), then:
+docker compose -f docker-compose.nas.yml up -d --build
 ```
+
+The app is then on **http://your-nas:3001**. Edit the volume paths in `docker-compose.nas.yml` to match your NAS before the first start.
+
+To use the published image instead of building it, set `AIOGAMES_IMAGE=ghcr.io/lukewarmsodas/aiogames:main` and drop `--build`.
+
+> ⚠️ **There's no login.** Anyone who can reach the port controls the app. Keep it on your LAN or behind a VPN, and don't put it on the public internet.
 
 ### Local Development
 
 ```bash
 npm install
-cp .env.example .env.local
+cp .env.development.example .env.local
 # Edit .env.local with your settings
 npm run dev
 ```
 
+The Python backend lives in `backend/` (`pip install -r backend/requirements.txt`, then `uvicorn app.main:app` from that folder). `docker-compose.development.yml` runs the frontend with a local MongoDB.
+
 ---
 
-## ⚙️ Environment Variables
+## ⚙️ Configuration
+
+Secrets go in `stack.env`; `docker-compose.nas.yml` already sets the container paths and defaults. The main ones:
 
 ```env
 # Required
-MONGODB_URI=mongodb://localhost:27017/aiogames
-NEXTAUTH_URL=http://localhost:3000
-NEXTAUTH_SECRET=your-secret-key
-# Owner Account (auto-created at startup)
-OWNER_EMAIL=admin@example.com
-OWNER_PASSWORD=secure-password-here
-OWNER_NAME=Admin
+MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/?retryWrites=true&w=majority
+# MONGODB_DB=test        # set in the compose file; both halves must use the same database
+# AIOGAMES_URL=http://your-nas:3001   # the address you open in a browser, used in notification and RSS links
 
-# Optional — Steam
-STEAM_API_KEY=your-steam-api-key
+# Recommended — IGDB (art, ratings, non-Steam game pages)
+# Create an app at https://dev.twitch.tv/console
+IGDB_CLIENT_ID=your-twitch-client-id
+IGDB_CLIENT_SECRET=your-twitch-client-secret
 
-# Optional — Telegram (polling, no public URL needed)
+# Optional — fallback game images when IGDB has none
+RAWG_API_KEY=your-rawg-api-key
+
+# Optional — Telegram (long-polling, no public URL needed)
 TELEGRAM_BOT_TOKEN=your-bot-token-from-botfather
 
-# Optional — Cloudflare-protected sources
-# Required for SteamRip / FreeGOG when their CF challenges are active.
-# Recommended to run a private FlareSolverr container; URL points at it.
-FLARESOLVERR_URL=http://localhost:8191/v1
-
-# Optional — CS.RIN.RU search source
-# Required only if you want CS.RIN.RU to appear in search results.
-# Use a dedicated bot account; the app shares this login across all users.
-# Without these, CS.RIN.RU is silently skipped.
+# Optional — CS.RIN.RU source
+# Without these, CS.RIN.RU is hidden from the site filter.
+# Use a dedicated bot account; it's shared by the whole app.
 CSRIN_USERNAME=your-csrin-bot-username
 CSRIN_PASSWORD=your-csrin-bot-password
+# Comma-separated posters whose releases rank first, e.g. Owla
+# CSRIN_RELIABLE_POSTERS=
 
-# Optional — Push Notifications (auto-generated on first run)
-NEXT_PUBLIC_VAPID_PUBLIC_KEY=your-vapid-key
-VAPID_PRIVATE_KEY=your-vapid-private-key
+# Optional — Byparr, tried when FlareSolverr can't get past SkidRow's Cloudflare check
+# (FLARESOLVERR_URL is set in the compose file to http://flaresolverr:8191/v1)
+# BYPARR_URL=http://byparr:8191/v1
+
+# Optional — library cleanup (see Library & Tracking above)
+# LIBRARY_STALE_DELETE_ENABLED=false
+# LIBRARY_STALE_KEEP_COUNT=1
 ```
 
----
-
-## 📡 Supported Sites
-
-| Site | Type | Search | Recent | Download Links | Notes |
-|------|------|--------|--------|----------------|-------|
-| SteamRip | WordPress API | ✅ | ✅ | ✅ | FlareSolverr recommended |
-| SteamUnderground | WordPress API | ✅ | ✅ | ✅ | — |
-| SkidRow Reloaded | WordPress API | ✅ | ✅ | ✅ | Circuit-breaker protected; weak built-in WP search triggers auto-fallback when no matches |
-| FreeGOG PC Games | WordPress API | ✅ | ✅ | ✅ | Cloudflare-gated; cached `cf_clearance` cookie reused before resolving via FlareSolverr |
-| ReloadedSteam | WordPress API | ✅ | ✅ | ✅ | — |
-| Online-Fix | Custom scraper | ✅ | ✅ | ✅ | HTML scraping, no WP API |
-| DODI-Repacks | WordPress API | ✅ | ✅ | "Open post" | Downloads aren't scraped; UI links straight to the DODI post |
-| CS.RIN.RU | phpBB forum | ✅ (opt-in) | — | "Open forum post" | Bot login required (`CSRIN_USERNAME`/`CSRIN_PASSWORD`); excluded from default-all search; scans matching threads for latest-page posts containing external links and returns the individual forum-post permalink with release metadata when present |
+See [`.env.example`](.env.example) and the comments in [`docker-compose.nas.yml`](docker-compose.nas.yml) for every other setting, including timeouts, solver limits and the library watcher.
 
 ---
 
-## 👑 Roles & Permissions
+## 📡 Sources
 
-| Feature | Owner | Admin | User |
-|---------|-------|-------|------|
-| Track & manage games | ✅ | ✅ | ✅ |
-| View updates & downloads | ✅ | ✅ | ✅ |
-| Configure notifications | ✅ | ✅ | ✅ |
-| Approve/deny updates | ✅ | ✅ | — |
-| Ban/unban users | ✅ | ✅ | — |
-| Promote to admin | ✅ | — | — |
+| Site | How it's read | Search | Recent | Notes |
+|------|---------------|--------|--------|-------|
+| SkidRow Reloaded | WordPress API, listing pages as a fallback | ✅ | ✅ | Recent feed is the `/pc/` list from the last 24 hours. Cloudflare-gated, so it goes through FlareSolverr, then Byparr |
+| CS.RIN.RU | phpBB forum, bot login | ✅ | ✅ | Needs `CSRIN_USERNAME`/`CSRIN_PASSWORD`. Only posts with a build or version label count as releases; Online-Fix releases are flagged, and Titeuf's Forum 22 releases are skipped |
 
-The owner account is auto-created from environment variables at startup.
+SteamRip, SteamUnderground, FreeGOG, ReloadedSteam, Online-Fix, DODI and FitGirl are no longer live sources. They were retired while the scrapers moved to the Python backend.
 
 ---
 
 ## 📲 Telegram Setup
 
-1. Create a bot via [@BotFather](https://t.me/botfather) → set `TELEGRAM_BOT_TOKEN`
-2. (No webhook required) The app uses Telegram long-poll `getUpdates` on startup — works on localhost / behind NAT, no public URL needed.
-3. Users send `/start` to the bot to get their Chat ID
-4. Enter Chat ID or `@username` in `/user/manage` settings
+1. Create a bot with [@BotFather](https://t.me/botfather) and set `TELEGRAM_BOT_TOKEN`
+2. Send `/start` to your bot to get your chat ID
+3. Enter the chat ID (or your `@username`) in **Settings → Notifications**, save, and hit **Test Telegram**
 
-Admin commands: `/approve <key>`, `/deny <key>`, `/help`
+Bot commands: `/update`, `/track <title>`, `/untrack <title>`, `/search <query>`, `/list`, `/id`, `/settings`, `/help`
 
 ---
 
@@ -166,10 +175,9 @@ Admin commands: `/approve <key>`, `/deny <key>`, `/help`
 | Layer | Technology |
 |-------|-----------|
 | Frontend | Next.js 15, React 19, TypeScript, Tailwind CSS |
-| Backend | Next.js API Routes, MongoDB/Mongoose, NextAuth.js |
-| External | Source-site WordPress/JSON APIs, SteamDB RSS, Steam Web API, IGDB/Twitch API |
-| Desktop | Electron with auto-updater |
-| Infrastructure | Docker, Docker Compose |
+| Backend | Next.js API routes, FastAPI (Python 3.12), MongoDB/Mongoose |
+| External | SkidRow WordPress API, CS.RIN.RU forum, SteamDB, Steam store, SteamSpy, IGDB/Twitch, RAWG |
+| Infrastructure | Docker (single NAS image), GitHub Actions publishing to GHCR |
 
 ---
 
@@ -177,92 +185,71 @@ Admin commands: `/approve <key>`, `/deny <key>`, `/help`
 
 | Endpoint | Description |
 |----------|-------------|
-| `GET /api/games/search` | Search games. Params: `search`, `site` (comma-separated for multi-site, e.g. `?site=steamrip,skidrow`). Paginates each WP REST site up to 10 pages × 100 results. Falls back to all sites if a filtered selection returns nothing. |
-| `GET /api/games/recent` | Recent uploads. Same comma-separated `site` filter as search. |
-| `GET /api/games/{appid}` | Game details by Steam appid |
-| `GET /api/games/downloads` | Download links for tracked games. Returns a "follow post" notice payload for DODI/CS.RIN.RU instead of links. |
-| `GET /api/games/links` | Download links by postId + siteType |
+| `GET /api/games/search` | Search games. Params: `search`, `site` (comma-separated, e.g. `?site=skidrow,csrin`). Falls back to all sites if a filtered search returns nothing |
+| `GET /api/games/recent` | Recent uploads. Same `site` filter as search; `refresh=true` rescans |
+| `GET /api/games/{appid}` | Game details by Steam app ID |
+| `GET /api/sites` | Which sites are unavailable on this server (e.g. CS.RIN.RU without a login) |
 | `GET /api/tracking` | List tracked games |
 | `POST /api/tracking` | Track a game |
+| `POST /api/tracking/custom` | Track a game by hand |
 | `POST /api/updates/check` | Check all tracked games for updates |
 | `POST /api/updates/check-single` | Check a single game |
-| `POST /api/updates/approve` | Approve a pending update |
-| `GET /api/user/preferences` | Per-account UI preferences (homepage & tracking page layout, sort, etc.) |
-| `PATCH /api/user/preferences` | Update per-account UI preferences |
-| `GET /api/steam` | Steam search and SteamDB data proxy |
-| `GET /api/steamdb` | SteamDB RSS update feed |
+| `GET /api/updates/recent` | Recent updates |
+| `POST /api/library/scan` | Scan the NAS library |
+| `GET /api/user/preferences` | UI preferences (layout, sort, etc.) |
+| `PATCH /api/user/preferences` | Update UI preferences |
+| `GET /api/rss/feed` | RSS update feed |
+| `GET /api/steam` | Steam search and data proxy |
+| `GET /api/steamdb` | SteamDB build data |
 | `GET /api/scheduler` | Background scheduler status |
-
----
-
-## 🐳 Docker
-
-```bash
-# Production
-docker compose -f docker-compose.production.yml up -d
-
-# Development (hot reload)
-docker compose -f docker-compose.development.yml up -d
-
-# Logs
-docker compose -f docker-compose.production.yml logs -f
-```
+| `GET /api/health` | Health check |
 
 ---
 
 ## 📖 Documentation
 
-See [docs/README.md](docs/README.md) for detailed guides:
-- Docker deployment
-- AI worker setup
-- Steam API migration
-- Game tracking internals
+See [docs/README.md](docs/README.md) for the older detailed guides (game tracking internals, sequel detection, IGDB, Steam API). Some of them describe the multi-user build and haven't been updated for the NAS edition yet.
 
 ---
 
 ## ❓ FAQ
 
-**Is this legal?**
-AIOgames only aggregates publicly available information. It does not download or distribute games. Use your own judgment and visit external sites with a VPN and adblocker.
-
-**Do I need my own gameapi instance?**
-No. The former gameapi service is integrated into AIOgames and runs through the app's own API routes.
+**Do I need accounts?**
+No. The NAS edition has no sign-in; everything is one shared library profile.
 
 **How often does it check for updates?**
-Configurable per game — from 1 hour to 1 month. The background scheduler runs automatically.
-
-**Does it download games?**
-No. It's a notification and tracking system only. You download manually from your preferred source.
+Every hour, automatically. You can also hit **Check Updates** on the Library page or send `/update` to the bot.
 
 **Do I need a Steam API key?**
-Optional. Steam integration improves tracking accuracy but everything works without it. SteamDB monitoring uses public RSS feeds.
+No. Steam matching uses the public store, SteamSpy and SteamDB.
+
+**Do I need my own gameapi instance?**
+No. The old gameapi service is built in.
 
 ---
 
 ## ☑️ To-Do
 
-- [x] Search across all sites from home page
+- [x] Search across all sites from the home page
 - [x] Per-game detail pages (`/appid/{id}`)
-- [x] Telegram admin approval system
-- [x] SteamDB real-time monitoring
-- [x] Auto-approval with configurable threshold
+- [x] SteamDB build monitoring
 - [x] Sequel and DLC detection
-- [x] Electron desktop app
-- [x] Multi-site search filter (`?site=a,b,c`) with per-site auto-fallback when a selection returns nothing
-- [x] Full search pagination — fetch every page of matching results per site, not just the first 40
-- [x] Persistent per-account layout preferences (homepage + tracking page) across logins/devices
-- [x] Homepage layout controls collapsed behind an "Edit Layout" toggle
-- [x] CS.RIN.RU forum integration (search-only, opt-in, follow-post style)
-- [x] Telegram bot via `getUpdates` long-poll (no webhook / public URL required)
+- [x] Multi-site search filter with auto-fallback
+- [x] CS.RIN.RU search and recent releases
+- [x] Telegram bot via `getUpdates` long-poll (no webhook)
+- [x] Merge GameAPI into AIOGames
+- [x] Python backend for scraping
+- [x] Single-container NAS edition
+- [x] Polished glass UI redesign
+- [x] Ratings and IGDB pages for non-Steam games
+- [ ] Bring more sources back on the Python backend
 - [ ] Email notifications
 - [ ] Custom themes
-- [x] Merge GameAPI into AIOGames
 
 ---
 
 ## 🔗 Related Projects
 
-- **Built-in gameapi module** — Internal source scraper powering game search and download-link extraction
 - **[Pixeldrain Limit Bypass](https://pdbypass.iforgor.cc)** — Cloudflare Workers proxy to bypass Pixeldrain limits
 - **[Game Search](https://github.com/darkmaster420/gamesearch)** — The original prototype that evolved into AIOgames
 
@@ -279,8 +266,8 @@ Optional. Steam integration improves tracking accuracy but everything works with
 
 ## 📄 License
 
-MIT — see [LICENSE](LICENSE)
+MIT
 
 ---
 
-*AIOgames v2.0 — Built for the gaming community*
+*AIOgames NAS edition — Built for the gaming community*
