@@ -469,12 +469,6 @@ export async function GET(
           response.steamVerified = trackedGame.steamVerified;
           response.steamAppId = trackedGame.steamAppId;
           response.steamName = trackedGame.steamName;
-          response.gogVerified = trackedGame.gogVerified;
-          response.gogProductId = trackedGame.gogProductId;
-          response.gogName = trackedGame.gogName;
-          response.gogVersion = trackedGame.gogVersion;
-          response.gogBuildId = trackedGame.gogBuildId;
-          response.gogLastChecked = trackedGame.gogLastChecked;
           response.buildNumberVerified = trackedGame.buildNumberVerified;
           response.currentBuildNumber = trackedGame.currentBuildNumber;
           response.versionNumberVerified = trackedGame.versionNumberVerified;

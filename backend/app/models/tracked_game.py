@@ -28,7 +28,6 @@ class TrackedGame(Document):
     steamAppId: int | None = None
     steamName: str | None = None
     steamVerified: bool = False
-    gogVerified: bool = False
     isActive: bool = True
     dateAdded: datetime | None = None
     lastChecked: datetime | None = None

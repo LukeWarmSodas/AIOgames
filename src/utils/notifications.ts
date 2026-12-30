@@ -98,7 +98,7 @@ async function appendUserRssTelegramFeedEntry(
   updateData: UpdateNotificationData
 ): Promise<void> {
   const displayTitle =
-    updateData.steamName || updateData.gogName || updateData.gameTitle;
+    updateData.steamName || updateData.gameTitle;
   const entry: Record<string, unknown> = {
     sentAt: new Date(),
     gameTitle: updateData.gameTitle,
@@ -155,7 +155,6 @@ async function addTelegramDelay(userId: string): Promise<void> {
 export interface UpdateNotificationData {
   gameTitle: string;
   steamName?: string;
-  gogName?: string;
   version?: string;
   updateType: 'update' | 'sequel';
   gameLink?: string;
@@ -173,7 +172,6 @@ export interface UpdateNotificationData {
 export function createUpdateNotificationData(params: {
   gameTitle: string;
   steamName?: string;
-  gogName?: string;
   version?: string;
   updateType: 'update' | 'sequel';
   gameLink?: string;
@@ -187,7 +185,6 @@ export function createUpdateNotificationData(params: {
   return {
     gameTitle: params.gameTitle,
     steamName: params.steamName,
-    gogName: params.gogName,
     version: params.version,
     updateType: params.updateType,
     gameLink: params.gameLink,
@@ -299,8 +296,8 @@ export async function sendUpdateNotification(
           // Add rate limiting delay before sending
           await addTelegramDelay(userId);
           
-          // Determine the best title to display (Steam > GOG > cleaned title)
-          const displayTitle = updateData.steamName || updateData.gogName || updateData.gameTitle;
+          // Determine the best title to display (Steam > cleaned title)
+          const displayTitle = updateData.steamName || updateData.gameTitle;
           
           const message = updateData.updateType === 'sequel'
             ? formatSequelNotificationMessage({

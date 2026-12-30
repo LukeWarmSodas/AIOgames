@@ -138,4 +138,3 @@ Possible improvements:
 - Cache Steam differentiation results
 - Add manual override for edge cases
 - Support for DLC/expansion detection
-- Integration with GOG for non-Steam games

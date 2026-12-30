@@ -15,7 +15,6 @@ interface UpdateHistoryItem {
 interface TrackedGamePosterCardProps {
   gameId: string;
   appid?: number;
-  gogProductId?: number;
   title: string;
   originalTitle?: string;
   description?: string;
@@ -27,16 +26,8 @@ interface TrackedGamePosterCardProps {
   currentVersionNumber?: string;
   steamVerified?: boolean;
   steamName?: string;
-  gogVerified?: boolean;
   buildNumberVerified?: boolean;
   notificationsEnabled?: boolean;
-  gogName?: string;
-  gogVersion?: string;
-  gogBuildId?: string;
-  gogLastChecked?: Date;
-  gogLatestVersion?: string;
-  gogLatestBuildId?: string;
-  gogLatestDate?: string;
   steamdbUpdate?: {
     version?: string;
     buildNumber?: string;
@@ -78,8 +69,6 @@ export function TrackedGamePosterCard(props: TrackedGamePosterCardProps) {
     currentVersionNumber,
     currentBuildNumber,
     steamdbUpdate,
-    gogLatestVersion,
-    gogLatestBuildId,
     libraryMatch,
     downloadStatus,
     onUntrack,
@@ -108,8 +97,8 @@ export function TrackedGamePosterCard(props: TrackedGamePosterCardProps) {
   const displayTitle = steamVerified && steamName ? steamName : title;
   const installed = formatVersion(currentVersionNumber, currentBuildNumber);
   const latest = formatVersion(
-    steamdbUpdate?.version || gogLatestVersion,
-    steamdbUpdate?.buildNumber || gogLatestBuildId,
+    steamdbUpdate?.version,
+    steamdbUpdate?.buildNumber,
   );
   const versionLine = hasUpdate && latest && latest !== installed
     ? `${installed || 'Installed'} → ${latest}`

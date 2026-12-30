@@ -30,12 +30,6 @@ interface TrackedGame {
   steamAppId?: number;
   steamName?: string;
   steamVerified?: boolean;
-  gogVerified?: boolean;
-  gogProductId?: number;
-  gogName?: string;
-  gogVersion?: string;
-  gogBuildId?: string;
-  gogLastChecked?: Date;
   buildNumberVerified?: boolean;
   currentBuildNumber?: string;
   buildNumberSource?: string;
@@ -101,7 +95,7 @@ interface DownloadStatus {
 
 function getTrackedTitleKeys(game: TrackedGame): Set<string> {
   return new Set(
-    [game.cleanedTitle, game.steamName, game.gogName, game.title, game.originalTitle]
+    [game.cleanedTitle, game.steamName, game.title, game.originalTitle]
       .map(title => cleanGameTitle(String(title || '')).trim().toLowerCase())
       .filter(Boolean),
   );
@@ -167,13 +161,6 @@ export default function TrackingDashboard() {
   }
   const [steamLatest, setSteamLatest] = useState<Record<string, SteamLatestInfo>>({});
 
-  interface GOGLatestInfo {
-    version?: string;
-    buildId?: string;
-    date?: string;
-  }
-  const [gogLatest, setGogLatest] = useState<Record<string, GOGLatestInfo>>({});
-
   // Sort functionality
   const [sortBy, setSortBy] = useState<'title' | 'dateAdded' | 'lastChecked' | 'lastUpdated'>('dateAdded');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
@@ -205,12 +192,7 @@ export default function TrackingDashboard() {
       return game.steamName;
     }
     
-    // If GOG verified AND not marked as "Not on GOG", use GOG name
-    if (game.gogVerified && game.gogName && game.gogProductId !== -1) {
-      return game.gogName;
-    }
-    
-    // For unverified games or games marked as "Not on GOG", use cleaned title
+    // For unverified games, use cleaned title
     return cleanGameTitle(game.originalTitle || game.title);
   }, []); // No dependencies - cleanGameTitle is stable
 
@@ -275,8 +257,6 @@ export default function TrackingDashboard() {
     ));
   };
 
-  // Note: GOG verification updates are handled via loadTrackedGames() callback
-
   // Handle single game update check
   // Helper function to check if tracked version is outdated compared to SteamDB
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -298,10 +278,10 @@ export default function TrackingDashboard() {
     result.steamVersion = steamVersion || '';
     result.steamBuild = steamBuild || '';
 
-    // Get tracked version info (from direct fields or GOG data)
+    // Get tracked version info
     const trackedVersion = game.lastKnownVersion || '';
-    const trackedBuildNumber = game.currentBuildNumber || game.gogBuildId || '';
-    const trackedVersionNumber = game.currentVersionNumber || game.gogVersion || '';
+    const trackedBuildNumber = game.currentBuildNumber || '';
+    const trackedVersionNumber = game.currentVersionNumber || '';
     result.trackedVersion = trackedVersion;
 
     // Check build numbers first (most reliable)
@@ -402,8 +382,8 @@ export default function TrackingDashboard() {
       totalUpdatesFound = result.updatesFound || 0;
       totalSequelsFound = result.sequelsFound || 0;
       
-      // Check SteamDB for Steam-verified or GOG-verified games with a Steam App ID
-      if (game?.steamAppId && (game?.steamVerified || game?.gogVerified)) {
+      // Check SteamDB for Steam-verified games with a Steam App ID
+      if (game?.steamAppId && game?.steamVerified) {
         try {
           const steamResponse = await fetch(`/api/steamdb?action=updates&appId=${game.steamAppId}`);
           if (steamResponse.ok) {
@@ -412,11 +392,6 @@ export default function TrackingDashboard() {
             
             if (steamUpdates.length > 0) {
               const latestSteamUpdate = steamUpdates[0]; // Most recent update
-              
-              // If Steam has no version but GOG does, use GOG version for comparison
-              if (!latestSteamUpdate.version && game?.gogVersion) {
-                latestSteamUpdate.version = game.gogVersion;
-              }
 
               // Store latest Steam info for this game card
               setSteamLatest(prev => ({
@@ -556,12 +531,10 @@ export default function TrackingDashboard() {
   // Games already asked for since the last load. These effects rerun on every
   // change to trackedGames, and must not start over each time.
   const steamRequested = useRef(new Set<string>());
-  const gogRequested = useRef(new Set<string>());
   const infoRun = useRef(0);
   const restartInfoFetches = useCallback(() => {
     infoRun.current += 1; // stops loops from before
     steamRequested.current.clear();
-    gogRequested.current.clear();
   }, []);
   useEffect(() => restartInfoFetches, [restartInfoFetches]);
 
@@ -570,7 +543,7 @@ export default function TrackingDashboard() {
   useEffect(() => {
     const run = infoRun.current;
     const toFetch = trackedGames.filter(g =>
-      (g.steamVerified || g.gogVerified) && g.steamAppId && !steamRequested.current.has(g._id));
+      g.steamVerified && g.steamAppId && !steamRequested.current.has(g._id));
     toFetch.forEach(g => steamRequested.current.add(g._id));
 
     const fetchSteamLatestForGames = async () => {
@@ -592,7 +565,7 @@ export default function TrackingDashboard() {
             }));
             setTrackedGames(prev => prev.map(game => {
               if (game._id !== g._id) return game;
-              const steamUpdate = { ...latest, version: latest.version || game.gogVersion };
+              const steamUpdate = latest;
               const versionCheck = checkIfVersionOutdated(game, steamUpdate);
               return {
                 ...game,
@@ -621,47 +594,6 @@ export default function TrackingDashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trackedGames]);
 
-  // Fetch latest GOG info for GOG-verified games
-  useEffect(() => {
-    const run = infoRun.current;
-    const toFetch = trackedGames.filter(g =>
-      g.gogVerified && g.gogProductId && g.gogProductId !== -1 && !gogLatest[g._id] && !gogRequested.current.has(g._id));
-    toFetch.forEach(g => gogRequested.current.add(g._id));
-
-    const fetchGOGLatestForGames = async () => {
-      // Fetch sequentially with a small delay
-      for (const g of toFetch) {
-        if (run !== infoRun.current) return;
-        try {
-          const res = await fetch(`/api/gogdb?action=version&productId=${g.gogProductId}&os=windows`, {
-            cache: 'default', // Changed from 'force-cache' to avoid caching 404s
-            next: { revalidate: 3600 } // Cache successful responses for 1 hour
-          });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.success && (data.version || data.buildId)) {
-              setGogLatest(prev => ({
-                ...prev,
-                [g._id]: {
-                  version: data.version,
-                  buildId: data.buildId,
-                  date: data.date,
-                },
-              }));
-            }
-          }
-        } catch {
-          // Ignore per-game errors
-        }
-        // Throttle between requests
-        await new Promise(r => setTimeout(r, 350));
-      }
-    };
-
-    if (toFetch.length) void fetchGOGLatestForGames();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trackedGames]);
-
   const loadTrackedGames = useCallback(async () => {
     try {
       setLoading(true);
@@ -671,7 +603,7 @@ export default function TrackingDashboard() {
       
       const games = dedupeTrackedGames((data.games || []) as TrackedGame[]);
       
-      // Show games immediately; SteamDB and GOG details follow in the background.
+      // Show games immediately; SteamDB details follow in the background.
       restartInfoFetches();
       setTrackedGames(games);
       setLoading(false);
@@ -1130,7 +1062,6 @@ export default function TrackingDashboard() {
                 key={game._id}
                 gameId={game._id}
                 appid={game.steamAppId}
-                gogProductId={game.gogProductId}
                 title={game.originalTitle || game.title}
                 originalTitle={game.originalTitle}
                 description={game.description}
@@ -1142,16 +1073,8 @@ export default function TrackingDashboard() {
                 currentVersionNumber={game.currentVersionNumber}
                 steamVerified={game.steamVerified}
                 steamName={game.steamName}
-                gogVerified={game.gogVerified}
                 buildNumberVerified={game.buildNumberVerified}
                 notificationsEnabled={game.notificationsEnabled}
-                gogName={game.gogName}
-                gogVersion={game.gogVersion}
-                gogBuildId={game.gogBuildId}
-                gogLastChecked={game.gogLastChecked}
-                gogLatestVersion={gogLatest[game._id]?.version}
-                gogLatestBuildId={gogLatest[game._id]?.buildId}
-                gogLatestDate={gogLatest[game._id]?.date}
                 steamdbUpdate={game.steamdbUpdate}
                 libraryMatch={game.libraryMatch}
                 updateHistory={game.updateHistory}

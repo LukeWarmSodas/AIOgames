@@ -1,6 +1,6 @@
 ﻿# 🎮 AIO-Games — Game Update Tracker
 
-A self-hosted Next.js app that monitors game updates across 8+ sites, verifies versions against Steam and GOG, and sends instant Telegram/push notifications when new releases drop.
+A self-hosted Next.js app that monitors game updates across 8+ sites, verifies versions against Steam, and sends instant Telegram/push notifications when new releases drop.
 
 **[🌐 Live Demo](https://aiogames.iforgor.cc)**
 
@@ -29,7 +29,6 @@ A self-hosted Next.js app that monitors game updates across 8+ sites, verifies v
 
 ### Verification & Matching
 - **Steam Auto-Verification** — Automatic appid resolution with configurable confidence threshold
-- **GOG Verification** — Link GOG product IDs, fetch version/build info from GOGDB
 - **SteamDB Monitoring** — Real-time RSS-based Steam update tracking with build number comparison
 - **IGDB Integration** — Twitch/IGDB metadata lookup for cover art, genres, and release dates
 - **Roman Numeral Search** — Searches both "Schedule 1" and "Schedule I" to find Steam listings
@@ -168,7 +167,7 @@ Admin commands: `/approve <key>`, `/deny <key>`, `/help`
 |-------|-----------|
 | Frontend | Next.js 15, React 19, TypeScript, Tailwind CSS |
 | Backend | Next.js API Routes, MongoDB/Mongoose, NextAuth.js |
-| External | Source-site WordPress/JSON APIs, SteamDB RSS, Steam Web API, IGDB/Twitch API, GOGDB |
+| External | Source-site WordPress/JSON APIs, SteamDB RSS, Steam Web API, IGDB/Twitch API |
 | Desktop | Electron with auto-updater |
 | Infrastructure | Docker, Docker Compose |
 
@@ -192,7 +191,6 @@ Admin commands: `/approve <key>`, `/deny <key>`, `/help`
 | `PATCH /api/user/preferences` | Update per-account UI preferences |
 | `GET /api/steam` | Steam search and SteamDB data proxy |
 | `GET /api/steamdb` | SteamDB RSS update feed |
-| `GET /api/gogdb` | GOG database queries |
 | `GET /api/scheduler` | Background scheduler status |
 
 ---
@@ -218,7 +216,6 @@ See [docs/README.md](docs/README.md) for detailed guides:
 - Docker deployment
 - AI worker setup
 - Steam API migration
-- GOG priority integration
 - Game tracking internals
 
 ---
@@ -247,7 +244,6 @@ Optional. Steam integration improves tracking accuracy but everything works with
 - [x] Search across all sites from home page
 - [x] Per-game detail pages (`/appid/{id}`)
 - [x] Telegram admin approval system
-- [x] GOG verification and version tracking
 - [x] SteamDB real-time monitoring
 - [x] Auto-approval with configurable threshold
 - [x] Sequel and DLC detection

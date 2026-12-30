@@ -329,31 +329,6 @@ const trackedGameSchema = new mongoose.Schema({
     default: null
   },
   
-  // GOG verification
-  gogVerified: {
-    type: Boolean,
-    default: false
-  },
-  gogProductId: {
-    type: Number,
-    default: null
-  },
-  gogName: {
-    type: String,
-    default: null
-  },
-  gogVersion: {
-    type: String,
-    default: null
-  },
-  gogBuildId: {
-    type: String,
-    default: null
-  },
-  gogLastChecked: {
-    type: Date
-  },
-  
   // Build number verification (manual SteamDB input)
   buildNumberVerified: {
     type: Boolean,
@@ -633,46 +608,6 @@ trackedGameSchema.index({ userId: 1, isActive: 1 });
 trackedGameSchema.index({ source: 1, isActive: 1 });
 trackedGameSchema.index({ lastChecked: 1 });
 trackedGameSchema.index({ title: 'text', originalTitle: 'text' });
-
-// GOG Version Cache Schema - for caching GOG version data to avoid repeated API calls
-const gogVersionCacheSchema = new mongoose.Schema({
-  productId: {
-    type: Number,
-    required: true
-  },
-  os: {
-    type: String,
-    enum: ['windows', 'mac', 'linux'],
-    required: true,
-    default: 'windows'
-  },
-  version: {
-    type: String
-  },
-  buildId: {
-    type: String
-  },
-  date: {
-    type: String
-  },
-  cachedAt: {
-    type: Date,
-    default: Date.now,
-    required: true
-  },
-  expiresAt: {
-    type: Date,
-    required: true
-    // index removed - using schema.index() below instead to avoid duplicate
-  }
-}, {
-  timestamps: false
-});
-
-// Compound index for quick lookups
-gogVersionCacheSchema.index({ productId: 1, os: 1 }, { unique: true });
-// TTL index to automatically remove expired documents
-gogVersionCacheSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 const libraryGameSchema = new mongoose.Schema({
   filePath: {
@@ -959,7 +894,6 @@ const appSettingSchema = new mongoose.Schema({
 export const AppSetting = mongoose.models.AppSetting || mongoose.model('AppSetting', appSettingSchema);
 export const User = mongoose.models.User || mongoose.model('User', userSchema);
 export const TrackedGame = mongoose.models.TrackedGame || mongoose.model('TrackedGame', trackedGameSchema);
-export const GOGVersionCache = mongoose.models.GOGVersionCache || mongoose.model('GOGVersionCache', gogVersionCacheSchema);
 export const LibraryGame = mongoose.models.LibraryGame || mongoose.model('LibraryGame', libraryGameSchema);
 export const LibraryTrackingExclusion = mongoose.models.LibraryTrackingExclusion || mongoose.model('LibraryTrackingExclusion', libraryTrackingExclusionSchema);
 export const LibraryScanJob = mongoose.models.LibraryScanJob || mongoose.model('LibraryScanJob', libraryScanJobSchema);
