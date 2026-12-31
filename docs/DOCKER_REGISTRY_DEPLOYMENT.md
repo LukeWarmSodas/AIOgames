@@ -55,22 +55,16 @@ nano .env  # Edit with your settings
 
 4. **Start services:**
 ```bash
-# With local MongoDB
 docker-compose up -d
-
-# Or without MongoDB (using Atlas)
-docker-compose up -d aiogames
 ```
 
 ### Option 2: Simple Docker Run
-
-For basic deployment without MongoDB:
 
 ```bash
 docker run -d \
   --name aiogames \
   -p 3000:3000 \
-  -e MONGODB_URI="your-mongodb-connection-string" \
+  -v aiogames-db:/data/db \
   -e NEXTAUTH_SECRET="your-secure-secret" \
   -e NEXTAUTH_URL="http://localhost:3000" \
   ghcr.io/lukewarmsodas/aiogames:latest
@@ -82,7 +76,6 @@ docker run -d \
 
 | Variable | Description | Example |
 |----------|-------------|---------|
-| `MONGODB_URI` | MongoDB connection string | `mongodb+srv://user:pass@cluster.net/aiogames` |
 | `NEXTAUTH_SECRET` | JWT signing secret | `your-secure-random-secret` |
 | `NEXTAUTH_URL` | Application base URL | `http://localhost:3000` |
 
@@ -95,9 +88,6 @@ docker run -d \
 ### Example .env File
 
 ```bash
-# Database - MongoDB Atlas (recommended)
-MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/aiogames
-
 # Authentication
 NEXTAUTH_URL=http://localhost:3000
 NEXTAUTH_SECRET=your-super-secure-secret-key
@@ -106,37 +96,16 @@ NEXTAUTH_SECRET=your-super-secure-secret-key
 NODE_ENV=production
 ```
 
-## 🗄️ Database Options
+## 🗄️ Database
 
-### MongoDB Atlas (Recommended)
-
-1. Create a free MongoDB Atlas account
-2. Create a cluster and database user
-3. Whitelist your server's IP address
-4. Use the connection string in `MONGODB_URI`
-
-### Local MongoDB
-
-The `docker-compose.prod.yml` includes a local MongoDB setup:
-
-```bash
-# Start with local MongoDB
-docker-compose up -d
-
-# Access MongoDB
-docker exec -it aiogames-mongodb mongosh
-
-# Access web interface (optional)
-# http://localhost:8081
-```
+The library is one SQLite file at `/data/db/aiogames.db`. Mount a volume there, on a disk of the same machine. See [SQLITE.md](SQLITE.md) for backups and for moving from the MongoDB version.
 
 ## 🔒 Security Considerations
 
 ### Production Checklist
 
 - [ ] Change default `NEXTAUTH_SECRET` to a secure random value
-- [ ] Use MongoDB Atlas or secure your local MongoDB
-- [ ] Configure firewall rules (ports 3000, 27017, 8081)
+- [ ] Configure firewall rules (port 3000)
 - [ ] Use HTTPS in production (reverse proxy recommended)
 - [ ] Regularly update Docker images
 - [ ] Monitor container logs
@@ -177,9 +146,6 @@ docker inspect aiogames | grep -A 10 "Health"
 ```bash
 # View application logs
 docker-compose logs -f aiogames
-
-# View MongoDB logs
-docker-compose logs -f mongodb
 ```
 
 ### Updates
@@ -195,13 +161,7 @@ docker-compose up -d
 
 ### Backups
 
-```bash
-# Backup MongoDB data
-docker exec aiogames-mongodb mongodump --out /backup
-
-# Copy backup from container
-docker cp aiogames-mongodb:/backup ./mongodb-backup
-```
+See [SQLITE.md](SQLITE.md): stop the container and copy the database file.
 
 ## 🔧 Troubleshooting
 
@@ -209,13 +169,11 @@ docker cp aiogames-mongodb:/backup ./mongodb-backup
 
 1. **Container won't start:**
    - Check environment variables
-   - Verify MongoDB connection
    - Check Docker logs
 
-2. **Database connection failed:**
-   - Verify `MONGODB_URI` format
-   - Check network connectivity
-   - Confirm database credentials
+2. **Database problems:**
+   - Make sure `/data/db` is on a volume of a local disk
+   - Coming from the MongoDB version, run the import first ([SQLITE.md](SQLITE.md))
 
 3. **Application errors:**
    - Check `NEXTAUTH_SECRET` is set
@@ -233,9 +191,6 @@ docker-compose logs --details
 
 # Access container shell
 docker exec -it aiogames sh
-
-# Test database connection
-docker exec -it aiogames-mongodb mongosh aiogames
 ```
 
 ## 🆙 Migration from Source Build

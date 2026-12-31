@@ -148,7 +148,7 @@ cron.schedule('0 */6 * * *', async () => {
 - **No updates found**: Check that the external API is accessible and game titles match
 - **Permission denied on script**: Run `chmod +x /workspaces/AIOgames/scripts/check-updates.sh`
 - **Cron not working**: Check cron service is running with `systemctl status cron`
-- **Database issues**: Ensure MongoDB is running and connection string is correct
+- **Database issues**: Check the log for "Could not open the SQLite database" ([SQLITE.md](SQLITE.md))
 - **API errors**: Check application logs and network connectivity to external API
 
 ## Future Enhancements

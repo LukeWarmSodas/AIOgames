@@ -46,7 +46,6 @@ check_env_var() {
 ENV_ISSUES=0
 check_env_var "NEXTAUTH_URL" || ENV_ISSUES=$((ENV_ISSUES + 1))
 check_env_var "NEXTAUTH_SECRET" || ENV_ISSUES=$((ENV_ISSUES + 1))
-check_env_var "MONGODB_URI" || ENV_ISSUES=$((ENV_ISSUES + 1))
 check_env_var "ADMIN_EMAIL" || ENV_ISSUES=$((ENV_ISSUES + 1))
 
 if [ $ENV_ISSUES -gt 0 ]; then
@@ -108,7 +107,7 @@ fi
 
 # 8. Database Setup Reminder
 echo "💾 Database setup checklist:"
-echo "   □ MongoDB Atlas cluster created"
+echo "   □ Volume mounted at /data/db for the SQLite database"
 echo "   □ Database user configured with appropriate permissions"
 echo "   □ IP whitelist configured for your deployment"
 echo "   □ Connection string tested"

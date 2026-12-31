@@ -23,7 +23,6 @@ See [Desktop App Configuration Guide](DESKTOP_APP_CONFIG.md) for secure deployme
 ### Prerequisites
 - Node.js 20+ installed
 - All project dependencies installed (`npm install`)
-- MongoDB running (local or remote connection configured)
 
 ### Running in Development Mode
 
@@ -76,7 +75,7 @@ npm run electron:build:win
 
 This creates a fully standalone app with its own Next.js server.
 
-**⚠️ Warning**: Requires MongoDB access and API keys on each machine.
+**⚠️ Warning**: Requires API keys on each machine, and each one gets its own library.
 
 ### Building the Windows Installer
 
@@ -160,7 +159,7 @@ npm run electron:dev
 ```
 
 ### App Won't Start
-1. Make sure MongoDB is accessible
+1. Make sure the app can write to its database folder (`SQLITE_PATH`)
 2. Check `.env` file is properly configured
 3. Try rebuilding: `npm run build` then `npm run electron:dev`
 

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connectDB from '../../../../lib/db';
-import { TrackedGame } from '../../../../lib/models';
+import { TrackedGame, User } from '../../../../lib/models';
 import { getCurrentUser } from '../../../../lib/auth';
 
 // GET: Get all tracked games for admin dashboard
@@ -44,60 +44,25 @@ export async function GET(request: NextRequest) {
       filter.steamVerified = steamVerified === 'true';
     }
 
-    // Get tracked games with user info
-    const trackedGames = await TrackedGame.aggregate([
-      { $match: filter },
-      {
-        $lookup: {
-          from: 'users',
-          localField: 'userId',
-          foreignField: '_id',
-          as: 'user'
-        }
-      },
-      {
-        $unwind: '$user'
-      },
-      {
-        $project: {
-          _id: 1,
-          gameId: 1,
-          title: 1,
-          originalTitle: 1,
-          source: 1,
-          image: 1,
-          description: 1,
-          gameLink: 1,
-          steamVerified: 1,
-          steamAppId: 1,
-          steamName: 1,
-          buildNumberVerified: 1,
-          currentBuildNumber: 1,
-          buildNumberSource: 1,
-          versionNumberVerified: 1,
-          currentVersionNumber: 1,
-          versionNumberSource: 1,
-          dateAdded: 1,
-          lastChecked: 1,
-          isActive: 1,
-          'user._id': 1,
-          'user.name': 1,
-          'user.email': 1,
-          updateHistoryCount: { $size: { $ifNull: ['$updateHistory', []] } }
-        }
-      },
-      { $sort: { dateAdded: -1 } },
-      { $skip: (page - 1) * limit },
-      { $limit: limit }
-    ]);
+    // Get tracked games with user info; games whose user is gone are left out
+    const users = await User.find().select('name email').lean<Array<{ _id: unknown; name?: string; email?: string }>>();
+    const usersById = new Map(users.map(owner => [String(owner._id), owner]));
+
+    const rows = await TrackedGame.find({ ...filter, userId: { $in: users.map(owner => owner._id) } })
+      .select('userId gameId title originalTitle source image description gameLink steamVerified steamAppId steamName buildNumberVerified currentBuildNumber buildNumberSource versionNumberVerified currentVersionNumber versionNumberSource dateAdded lastChecked isActive updateHistory._id')
+      .sort({ dateAdded: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean<Array<{ userId: unknown; updateHistory?: unknown[] }>>();
+
+    const trackedGames = rows.map(({ userId, updateHistory, ...game }) => ({
+      ...game,
+      user: usersById.get(String(userId)),
+      updateHistoryCount: updateHistory?.length ?? 0,
+    }));
 
     // Get total count for pagination
-    const totalCount = await TrackedGame.aggregate([
-      { $match: filter },
-      { $count: 'total' }
-    ]);
-
-    const total = totalCount[0]?.total || 0;
+    const total = await TrackedGame.countDocuments(filter);
     const totalPages = Math.ceil(total / limit);
 
     return NextResponse.json({

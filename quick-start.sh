@@ -38,7 +38,6 @@ if [ ! -f ".env.local" ]; then
     
     echo
     echo "⚠️  IMPORTANT: Edit .env.local with your configuration:"
-    echo "   - MongoDB connection string"
     echo "   - GitHub OAuth credentials"
     echo "   - NextAuth secret key"
     echo "   - Production domain URL"
@@ -49,7 +48,7 @@ fi
 # Validate required environment variables
 echo "🔍 Validating environment configuration..."
 
-required_vars=("MONGODB_URI" "NEXTAUTH_SECRET" "GITHUB_CLIENT_ID" "GITHUB_CLIENT_SECRET")
+required_vars=("NEXTAUTH_SECRET" "GITHUB_CLIENT_ID" "GITHUB_CLIENT_SECRET")
 missing_vars=()
 
 for var in "${required_vars[@]}"; do

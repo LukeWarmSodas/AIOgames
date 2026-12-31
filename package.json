@@ -11,6 +11,7 @@
     "start": "node .next/standalone/server.js",
     "start:next": "next start",
     "lint": "eslint",
+    "test:db": "node --disable-warning=ExperimentalWarning --test tests/sqlite.test.mjs",
     "mock-ai-worker": "node scripts/mock-ai-worker.js",
     "electron:dev": "cross-env NODE_ENV=development electron .",
     "electron:prebuild": "node scripts/generate-electron-config.cjs",

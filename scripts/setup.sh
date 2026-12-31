@@ -25,29 +25,12 @@ echo
 echo "🔧 Configuration Required:"
 echo "========================="
 echo
-echo "1. MongoDB Atlas Setup:"
-echo "   - Go to https://www.mongodb.com/cloud/atlas"
-echo "   - Create a free cluster"
-echo "   - Create a database user"
-echo "   - Get your connection string"
-echo
-echo "2. Update your .env file:"
-echo "   - Replace MONGODB_URI with your Atlas connection string"
+echo "1. Update your .env file:"
 echo "   - Change NEXTAUTH_SECRET to a secure random string"
 echo
-echo "3. Example MongoDB Atlas URI:"
-echo "   mongodb+srv://username:password@cluster.mongodb.net/aiogames?retryWrites=true&w=majority"
-echo
-echo "4. Generate a secure NEXTAUTH_SECRET:"
+echo "2. Generate a secure NEXTAUTH_SECRET:"
 echo "   You can use: openssl rand -base64 32"
 echo
-
-# Check if MongoDB URI is configured
-if grep -q "mongodb+srv://.*@.*mongodb.net" .env 2>/dev/null; then
-    echo "✅ MongoDB Atlas URI appears to be configured"
-else
-    echo "⚠️  MongoDB URI needs to be configured in .env"
-fi
 
 # Check if NEXTAUTH_SECRET is configured
 if grep -q "NEXTAUTH_SECRET=your-nextauth-secret" .env 2>/dev/null; then

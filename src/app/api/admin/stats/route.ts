@@ -19,81 +19,39 @@ export async function GET() {
     await connectDB();
 
     // Get system statistics
-    const [
-      totalUsers,
-      totalTrackedGames,
-      activeUsers,
-      recentUsers,
-      topTrackedGames,
-      systemStats
-    ] = await Promise.all([
-      // Total users
+    const [totalUsers, users, trackedGames, recentUsers] = await Promise.all([
       User.countDocuments(),
-      
-      // Total tracked games
-      TrackedGame.countDocuments(),
-      
-      // Active users (users who have tracked games)
-      User.aggregate([
-        {
-          $lookup: {
-            from: 'trackedgames',
-            localField: '_id',
-            foreignField: 'userId',
-            as: 'trackedGames'
-          }
-        },
-        {
-          $match: {
-            'trackedGames.0': { $exists: true }
-          }
-        },
-        {
-          $count: 'activeUsers'
-        }
-      ]),
-      
+      User.find().select('_id').lean<Array<{ _id: unknown }>>(),
+      TrackedGame.find()
+        .select('userId title source image updateHistory._id')
+        .lean<Array<{ userId?: unknown; title?: string; source?: string; image?: string; updateHistory?: unknown[] }>>(),
       // Recent users (last 7 days)
       User.find({
         createdAt: { $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) }
       }).sort({ createdAt: -1 }).limit(10),
-      
-      // Most tracked games
-      TrackedGame.aggregate([
-        {
-          $group: {
-            _id: '$title',
-            count: { $sum: 1 },
-            source: { $first: '$source' },
-            image: { $first: '$image' }
-          }
-        },
-        {
-          $sort: { count: -1 }
-        },
-        {
-          $limit: 10
-        }
-      ]),
-      
-      // System stats
-      TrackedGame.aggregate([
-        {
-          $group: {
-            _id: null,
-            totalUpdates: { $sum: { $size: '$updateHistory' } },
-            avgGamesPerUser: { $avg: 1 }
-          }
-        }
-      ])
     ]);
+
+    // Active users are the ones who have tracked games.
+    const trackingUserIds = new Set(trackedGames.map(game => String(game.userId)));
+    const activeUsers = users.filter(user => trackingUserIds.has(String(user._id))).length;
+    const totalUpdates = trackedGames.reduce((total, game) => total + (game.updateHistory?.length ?? 0), 0);
+
+    const byTitle = new Map<string | undefined, { title?: string; trackingCount: number; source?: string; image: string | null }>();
+    for (const { title, source, image } of trackedGames) {
+      const entry = byTitle.get(title);
+      if (entry) entry.trackingCount += 1;
+      else byTitle.set(title, { title, trackingCount: 1, source, image: image ?? null });
+    }
+    const topTrackedGames = [...byTitle.values()]
+      .sort((a, b) => b.trackingCount - a.trackingCount)
+      .slice(0, 10);
 
     return NextResponse.json({
       stats: {
         totalUsers,
-        totalTrackedGames,
-        activeUsers: activeUsers[0]?.activeUsers || 0,
-        totalUpdates: systemStats[0]?.totalUpdates || 0,
+        totalTrackedGames: trackedGames.length,
+        activeUsers,
+        totalUpdates,
         newUsersThisWeek: recentUsers.length
       },
       recentUsers: recentUsers.map(user => ({
@@ -103,12 +61,7 @@ export async function GET() {
         createdAt: user.createdAt,
         preferences: user.preferences
       })),
-      topTrackedGames: topTrackedGames.map(game => ({
-        title: game._id,
-        trackingCount: game.count,
-        source: game.source,
-        image: game.image
-      })),
+      topTrackedGames,
       timestamp: new Date().toISOString()
     });
 

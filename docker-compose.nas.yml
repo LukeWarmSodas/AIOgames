@@ -1,5 +1,7 @@
-# NAS stack: one container, no accounts. Put secrets in stack.env (MONGODB_URI,
-# IGDB_*, CSRIN_USERNAME / CSRIN_PASSWORD, TELEGRAM_BOT_TOKEN, ...).
+# NAS stack: one container, no accounts. Put secrets in stack.env (IGDB_*,
+# CSRIN_USERNAME / CSRIN_PASSWORD, TELEGRAM_BOT_TOKEN, ...).
+#
+# Coming from the MongoDB version? See docs/SQLITE.md before you start this.
 #
 # There is no login, so anyone who can reach the port controls the app,
 # including JDownloader accounts. Keep it on the LAN or behind a VPN.
@@ -17,8 +19,6 @@ services:
     env_file:
       - stack.env
     environment:
-      # The Atlas URI names no database; both halves must agree on this one.
-      - MONGODB_DB=${MONGODB_DB:-test}
       # The address you open in a browser; used for links in notifications and RSS.
       - NEXTAUTH_URL=${AIOGAMES_URL:-http://localhost:3001}
       - FLARESOLVERR_URL=http://flaresolverr:8191/v1
@@ -53,6 +53,10 @@ services:
       - JD2_FALLBACK_ON_CAPTCHA=true
       - JD2_JAVA_OPTS=-Xmx512m
     volumes:
+      # Your library: tracked games, settings and history, in one SQLite file.
+      # Keep it on a disk of this machine; SQLite is not safe on a network share.
+      # A folder works too, e.g. /mnt/main/aiogames-db:/data/db
+      - db:/data/db
       # JDownloader.jar, its updates, accounts and download list.
       - jd2:/data/jd2
       - /mnt/main/games:/library/games
@@ -61,4 +65,5 @@ services:
     restart: unless-stopped
 
 volumes:
+  db:
   jd2:

@@ -1,42 +1,7 @@
 # Authentication Setup Guide
 
 ## Overview
-AIOgames uses NextAuth.js for secure authentication with MongoDB Atlas for user storage. All features require user authentication.
-
-## MongoDB Atlas Setup
-
-### Step 1: Create Atlas Account
-1. Visit [mongodb.com/cloud/atlas](https://www.mongodb.com/cloud/atlas)
-2. Sign up for a free account
-3. Create a new project
-
-### Step 2: Create Cluster
-1. Click "Create a Deployment"
-2. Choose the FREE tier (M0 Sandbox)
-3. Select your preferred cloud provider and region
-4. Click "Create Deployment"
-
-### Step 3: Database Access
-1. Go to "Database Access" in the left sidebar
-2. Click "Add New Database User"
-3. Choose "Password" authentication
-4. Create a username and strong password
-5. Grant "Read and write to any database" permissions
-6. Click "Add User"
-
-### Step 4: Network Access
-1. Go to "Network Access" in the left sidebar
-2. Click "Add IP Address"
-3. For development: Click "Allow Access from Anywhere" (0.0.0.0/0)
-4. For production: Add your specific IP addresses
-5. Click "Confirm"
-
-### Step 5: Get Connection String
-1. Go to "Database" in the left sidebar
-2. Click "Connect" on your cluster
-3. Select "Connect your application"
-4. Copy the connection string
-5. It will look like: `mongodb+srv://<username>:<password>@<cluster>.mongodb.net/?retryWrites=true&w=majority`
+AIOgames uses NextAuth.js for secure authentication with user accounts in the SQLite database ([SQLITE.md](SQLITE.md)). All features require user authentication.
 
 ## Environment Configuration
 
@@ -44,9 +9,6 @@ AIOgames uses NextAuth.js for secure authentication with MongoDB Atlas for user 
 Replace the placeholders in your `.env` file:
 
 ```env
-# Replace with your actual Atlas connection string
-MONGODB_URI=mongodb+srv://youruser:yourpassword@cluster0.abc123.mongodb.net/aiogames?retryWrites=true&w=majority
-
 # Generate a secure secret (use: openssl rand -base64 32)
 NEXTAUTH_SECRET=your-secure-random-string-here
 
@@ -74,7 +36,7 @@ Copy the output and use it as your `NEXTAUTH_SECRET`.
 ### Login Process
 1. Users visit `/auth/signin`
 2. Provide email and password
-3. System verifies credentials against MongoDB
+3. System verifies credentials against the database
 4. Session is created with JWT strategy
 5. User is redirected to main dashboard
 
@@ -146,20 +108,17 @@ Unauthenticated users are redirected to `/auth/signin`.
 
 ### Common Issues
 
-1. **Connection Error**: 
-   - Verify MongoDB Atlas connection string
-   - Check IP whitelist in Network Access
-   - Ensure database user exists and has permissions
+1. **Database Error**: 
+   - Check the log for "Could not open the SQLite database"
+   - Make sure the app can write to the folder of `SQLITE_PATH`
 
 2. **Authentication Not Working**:
    - Verify NEXTAUTH_SECRET is set and secure
    - Check NEXTAUTH_URL matches your domain
-   - Ensure MongoDB is accessible
 
 3. **Registration Fails**:
    - Check for duplicate email addresses
    - Verify password meets minimum requirements (6 characters)
-   - Check MongoDB connection
 
 4. **Session Issues**:
    - Clear browser cookies/localStorage
@@ -172,35 +131,24 @@ Enable debug logging by adding to `.env`:
 NEXTAUTH_DEBUG=true
 ```
 
-### Test Connection
-You can test your MongoDB connection by running:
-```bash
-node -e "require('./src/lib/db.js').default().then(() => console.log('✅ Connected')).catch(e => console.log('❌', e.message))"
-```
-
 ## Production Deployment
 
 ### Environment Variables for Production
 ```env
-MONGODB_URI=mongodb+srv://user:pass@cluster.mongodb.net/aiogames
 NEXTAUTH_URL=https://yourdomain.com
 NEXTAUTH_SECRET=your-production-secret-key
 NODE_ENV=production
 ```
 
 ### Security Considerations
-1. Use strong, unique passwords for MongoDB users
-2. Restrict IP access in MongoDB Atlas Network Access
-3. Use a secure, random NEXTAUTH_SECRET (minimum 32 characters)
-4. Enable HTTPS in production
-5. Regularly rotate secrets and passwords
-6. Monitor for suspicious authentication attempts
+1. Use a secure, random NEXTAUTH_SECRET (minimum 32 characters)
+2. Enable HTTPS in production
+3. Regularly rotate secrets and passwords
+4. Monitor for suspicious authentication attempts
 
 ## Support
 
 If you encounter issues:
 1. Check the troubleshooting section above
 2. Verify your `.env` configuration
-3. Test your MongoDB Atlas connection
-4. Review the console for error messages
-5. Check the MongoDB Atlas logs in the Atlas dashboard
+3. Review the console for error messages

@@ -160,12 +160,6 @@ class UpdateScheduler {
    */
   private async loadScheduledChecks(): Promise<void> {
     try {
-      // Check if MongoDB URI is available
-      if (!process.env.MONGODB_URI) {
-        logger.info('⚠️ MONGODB_URI not configured, skipping scheduled checks loading');
-        return;
-      }
-
       await connectDB();
 
       const profile = await getLocalProfile();

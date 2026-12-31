@@ -8,18 +8,16 @@ allowlist), so adding/removing games is untouched until those are ported.
 from fastapi import APIRouter, Depends
 
 from ..auth import CurrentUser, get_current_user
-from ..models import TrackedGame
-from ..owner import id_query_values
 from ..library_matching import build_library_match_map
-from ..serialization import to_jsonable
+from ..store import find_documents
 
 router = APIRouter()
 
 # Same field set the Node route selected — kept in lockstep with the TrackedGame
 # interface in src/app/tracking/page.tsx.
-_PROJECTION = {
-    field: 1
-    for field in (
+_FIELDS = frozenset(
+    (
+        "_id",
         "gameId", "title", "originalTitle", "cleanedTitle", "priority", "source",
         "image", "description", "gameLink", "lastKnownVersion", "steamAppId",
         "steamName", "steamVerified", "buildNumberVerified",
@@ -29,7 +27,7 @@ _PROJECTION = {
         "updateHistory", "latestApprovedUpdate", "hasNewUpdate", "newUpdateSeen",
         "isActive",
     )
-}
+)
 
 
 @router.get("/api/tracking")
@@ -39,22 +37,20 @@ async def list_tracking(user: CurrentUser = Depends(get_current_user)) -> dict:
     # first written against the NAS build, whose getCurrentUser returns a single
     # shared owner profile; the public build is per-user, so an owner-scoped read
     # here hid every non-owner account's own tracked games.
-    rows = (
-        await TrackedGame.get_motor_collection()
-        .find(
-            {"userId": {"$in": id_query_values(user.id)}, "isActive": True},
-            _PROJECTION,
-        )
-        .sort("dateAdded", -1)
-        .to_list(length=None)
+    docs = await find_documents(
+        """
+        SELECT doc FROM trackedgames
+        WHERE (user_id = ? OR json_extract(doc, '$.userId') = ?) AND is_active = 1
+        ORDER BY json_extract(doc, '$.dateAdded."$date"') DESC, seq
+        """,
+        [user.id, user.id],  # some old rows hold the id as plain text
     )
+    rows = [{key: value for key, value in doc.items() if key in _FIELDS} for doc in docs]
 
     matches = await build_library_match_map(rows)
 
     games = []
     for row in rows:
-        game = to_jsonable(row)
-        game["libraryMatch"] = matches.get(str(row.get("_id"))) or None
-        games.append(game)
+        games.append({**row, "libraryMatch": matches.get(row["_id"]) or None})
 
     return {"games": games}
