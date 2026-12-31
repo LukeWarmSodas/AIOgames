@@ -22,7 +22,12 @@
  * LRU-ish eviction. That's fine for our scale.
  */
 
+import { fetch as undiciFetch } from 'undici';
 import { getFlaresolverrClearance } from '../lib/gameapi/helpers.js';
+import { isInternalHost, publicOnlyAgent } from '../lib/netGuard';
+import { detectImageType } from './imageType';
+
+type ImageResponse = Awaited<ReturnType<typeof undiciFetch>>;
 
 interface CookieJar {
   cf_clearance: string | null;
@@ -41,30 +46,35 @@ type ProtectedImageSite = {
   session: string;
 };
 
+/** The domain itself or a subdomain of it, so clearance cookies stay with their site. */
+function isHostOf(host: string, ...domains: string[]): boolean {
+  return domains.some(domain => host === domain || host.endsWith(`.${domain}`));
+}
+
 const HOST_MATCHERS: ProtectedImageSite[] = [
   {
-    match: h => h.includes('steamrip.com'),
+    match: h => isHostOf(h, 'steamrip.com'),
     key: 'steamrip',
     referer: 'https://steamrip.com/',
     clearanceUrl: 'https://steamrip.com/',
     session: 'image-steamrip',
   },
   {
-    match: h => h.includes('skidrowreloaded.com'),
+    match: h => isHostOf(h, 'skidrowreloaded.com'),
     key: 'skidrow',
     referer: 'https://www.skidrowreloaded.com/',
     clearanceUrl: 'https://www.skidrowreloaded.com/',
     session: 'image-skidrow',
   },
   {
-    match: h => h.includes('freegogpcgames.com'),
+    match: h => isHostOf(h, 'freegogpcgames.com'),
     key: 'freegog',
     referer: 'https://freegogpcgames.com/',
     clearanceUrl: 'https://freegogpcgames.com/',
     session: 'image-freegog',
   },
   {
-    match: h => h.includes('dodi-repacks.download') || h.includes('dodi-repacks.site') || h.includes('dodi-repacks.com'),
+    match: h => isHostOf(h, 'dodi-repacks.download', 'dodi-repacks.site', 'dodi-repacks.com'),
     key: 'dodi',
     referer: 'https://dodi-repacks.site/',
     clearanceUrl: 'https://dodi-repacks.site/',
@@ -126,6 +136,10 @@ const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours — default for plain CDN im
 // a perceptible delay every time they come back.
 const CF_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const MAX_ENTRIES = 1500;
+const MAX_CACHE_BYTES = 512 * 1024 * 1024;
+/** Posters are well under this; anything larger is not one. */
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+const MAX_REDIRECTS = 5;
 
 export function isCfProtectedUrl(url: string): boolean {
   try {
@@ -167,7 +181,7 @@ function shouldCacheFailure(url: string): boolean {
   }
 }
 
-function buildHeaders(jar: CookieJar | null, referer: string, includeReferer: boolean): HeadersInit {
+function buildHeaders(jar: CookieJar | null, referer: string, includeReferer: boolean): Record<string, string> {
   const headers: Record<string, string> = {
     'User-Agent':
       jar?.userAgent ||
@@ -185,7 +199,7 @@ function buildHeaders(jar: CookieJar | null, referer: string, includeReferer: bo
   return headers;
 }
 
-function looksLikeChallenge(res: Response): boolean {
+function looksLikeChallenge(res: ImageResponse): boolean {
   if (res.status === 403 || res.status === 503) return true;
   const ct = res.headers.get('content-type') || '';
   if (ct.startsWith('text/html')) return true;
@@ -193,13 +207,16 @@ function looksLikeChallenge(res: Response): boolean {
 }
 
 function evictIfNeeded() {
-  if (cache.size <= MAX_ENTRIES) return;
+  let totalBytes = 0;
+  for (const entry of cache.values()) totalBytes += entry.buffer.byteLength;
+  if (cache.size <= MAX_ENTRIES && totalBytes <= MAX_CACHE_BYTES) return;
   // Evict the oldest-accessed entries until we're back under the cap.
   const entries = Array.from(cache.entries())
     .sort((a, b) => a[1].lastAccessed - b[1].lastAccessed);
-  const toDrop = cache.size - MAX_ENTRIES;
-  for (let i = 0; i < toDrop; i++) {
-    cache.delete(entries[i][0]);
+  for (const [url, entry] of entries) {
+    if (cache.size <= MAX_ENTRIES && totalBytes <= MAX_CACHE_BYTES) return;
+    cache.delete(url);
+    totalBytes -= entry.buffer.byteLength;
   }
 }
 
@@ -224,6 +241,57 @@ function isFailedRecently(url: string): boolean {
   return true;
 }
 
+/** True for an address this module will fetch: https, and not this host or its LAN. */
+export function isFetchableImageUrl(url: URL): boolean {
+  return url.protocol === 'https:' && !isInternalHost(url.hostname);
+}
+
+/**
+ * Fetch that follows redirects itself, so every hop gets the same checks as the
+ * first address, and a site's cookies are only ever sent to that site.
+ */
+async function fetchPublic(
+  url: URL,
+  headersFor: (hop: URL) => Record<string, string>,
+): Promise<ImageResponse> {
+  const signal = AbortSignal.timeout(15000);
+  let current = url;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (!isFetchableImageUrl(current)) throw new Error('refusing a non-public address');
+    const response = await undiciFetch(current, {
+      headers: headersFor(current),
+      redirect: 'manual',
+      dispatcher: publicOnlyAgent,
+      signal,
+    });
+    const location = response.headers.get('location');
+    if (response.status < 300 || response.status >= 400 || !location) return response;
+    await response.body?.cancel().catch(() => {});
+    current = new URL(location, current);
+  }
+  throw new Error('too many redirects');
+}
+
+/** The body, or null once it is larger than any poster. */
+async function readLimited(response: ImageResponse): Promise<ArrayBuffer | null> {
+  if (!response.body) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.byteLength;
+    // Leaving the loop cancels the rest of the download.
+    if (size > MAX_IMAGE_BYTES) return null;
+    chunks.push(chunk);
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body.buffer;
+}
+
 async function fetchImage(url: string): Promise<CachedImage | null> {
   let validUrl: URL;
   try {
@@ -231,20 +299,16 @@ async function fetchImage(url: string): Promise<CachedImage | null> {
   } catch {
     return null;
   }
-  if (validUrl.protocol !== 'https:') return null;
+  if (!isFetchableImageUrl(validUrl)) return null;
 
   const host = validUrl.hostname.toLowerCase();
   const matcher = HOST_MATCHERS.find(m => m.match(host));
 
-  const requestImage = async (jar: CookieJar | null): Promise<Response | null> => {
+  const requestImage = async (jar: CookieJar | null): Promise<ImageResponse | null> => {
     try {
-      return await fetch(url, {
-        headers: buildHeaders(
-          jar,
-          matcher?.referer || validUrl.origin,
-          Boolean(matcher),
-        ),
-        signal: AbortSignal.timeout(15000),
+      return await fetchPublic(validUrl, hop => {
+        const sameSite = Boolean(matcher?.match(hop.hostname.toLowerCase()));
+        return buildHeaders(sameSite ? jar : null, matcher?.referer || validUrl.origin, sameSite);
       });
     } catch (error) {
       console.warn(
@@ -290,12 +354,12 @@ async function fetchImage(url: string): Promise<CachedImage | null> {
   }
 
   try {
-    const buffer = await response.arrayBuffer();
-    if (buffer.byteLength === 0) {
-      console.warn(`[imageCache] Empty body from ${host}`);
+    const buffer = await readLimited(response);
+    const contentType = buffer && detectImageType(buffer);
+    if (!buffer || !contentType) {
+      console.warn(`[imageCache] Not a usable image from ${host}`);
       return null;
     }
-    const contentType = response.headers.get('content-type') || 'image/jpeg';
     return {
       buffer,
       contentType,

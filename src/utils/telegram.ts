@@ -246,6 +246,15 @@ export async function testTelegramBot(config: TelegramConfig): Promise<{ success
   }
 }
 
+/** Titles, versions and links come from other sites; Telegram parses the message as HTML. */
+function escapeHtml(value: string): string {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 /**
  * Format game update notification for Telegram with optional poster
  */
@@ -267,7 +276,7 @@ export function formatGameUpdateMessage(gameData: {
   text = `✅ <b>New Update!</b>\n\n`;
 
   // Game title
-  text += `📍 <b>${title}</b>\n`;
+  text += `📍 <b>${escapeHtml(title)}</b>\n`;
   
   // Version/build
   if (version) {
@@ -290,15 +299,15 @@ export function formatGameUpdateMessage(gameData: {
         }
       }
     }
-    text += `🆕 <b>Version:</b> ${cleanVersion}\n`;
+    text += `🆕 <b>Version:</b> ${escapeHtml(cleanVersion)}\n`;
   }
   
   // Source as a clickable link to the original post
   const sourceName = source || 'Unknown';
   if (gameLink && gameLink !== '/tracking') {
-    text += `🔗 <b>Source:</b> <a href="${gameLink}">${sourceName}</a>\n`;
+    text += `🔗 <b>Source:</b> <a href="${escapeHtml(gameLink)}">${escapeHtml(sourceName)}</a>\n`;
   } else {
-    text += `🔗 <b>Source:</b> ${sourceName}\n`;
+    text += `🔗 <b>Source:</b> ${escapeHtml(sourceName)}\n`;
   }
 
   // Download links
@@ -306,7 +315,7 @@ export function formatGameUpdateMessage(gameData: {
     text += `\n📥 <b>Download Links:</b>\n`;
     downloadLinks.forEach(link => {
       const typeLabel = link.type === 'magnet' ? 'torrent' : link.type || 'hosting';
-      text += `• <a href="${link.url}">${link.service}</a> (${typeLabel})\n`;
+      text += `• <a href="${escapeHtml(link.url)}">${escapeHtml(link.service)}</a> (${escapeHtml(typeLabel)})\n`;
     });
   }
 
@@ -315,7 +324,7 @@ export function formatGameUpdateMessage(gameData: {
   if (manualLinks && manualLinks.length > 0) {
     text += `\n🔐 <b>Manual Links:</b>\n`;
     manualLinks.forEach(link => {
-      text += `• <a href="${link.url}">${link.service || 'Open container'}</a>\n`;
+      text += `• <a href="${escapeHtml(link.url)}">${escapeHtml(link.service || 'Open container')}</a>\n`;
     });
   }
   
@@ -349,12 +358,12 @@ export function formatSequelNotificationMessage(sequelData: {
   const { originalTitle, detectedTitle, sequelType, gameLink, source, similarity } = sequelData;
   
   let text = `🎯 <b>Sequel Detected!</b>\n\n`;
-  text += `🎮 <b>Original:</b> ${originalTitle}\n`;
-  text += `✨ <b>Sequel:</b> ${detectedTitle}\n`;
-  text += `📋 <b>Type:</b> ${sequelType.replace('_', ' ')}\n`;
-  text += `🌐 <b>Source:</b> ${source}\n`;
+  text += `🎮 <b>Original:</b> ${escapeHtml(originalTitle)}\n`;
+  text += `✨ <b>Sequel:</b> ${escapeHtml(detectedTitle)}\n`;
+  text += `📋 <b>Type:</b> ${escapeHtml(sequelType.replace('_', ' '))}\n`;
+  text += `🌐 <b>Source:</b> ${escapeHtml(source)}\n`;
   text += `🎯 <b>Match:</b> ${Math.round(similarity * 100)}%\n`;
-  text += `\n🔗 <a href="${gameLink}">View Sequel</a>`;
+  text += `\n🔗 <a href="${escapeHtml(gameLink)}">View Sequel</a>`;
   text += `\n⏰ ${new Date().toLocaleString()}`;
   
   return {

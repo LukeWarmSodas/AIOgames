@@ -14,8 +14,10 @@ BYPARR_URL / FLARESOLVERR_URL are accepted interchangeably. The exact Byparr
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import os
 import re
+import socket
 import time
 from dataclasses import dataclass, field
 
@@ -110,9 +112,22 @@ class FetchResult:
         return json.loads(self.text)
 
 
+async def _refuse_internal_host(request: httpx.Request) -> None:
+    """Runs before every request, redirects included: a page read from another
+    site must not be able to point us at this container or the LAN."""
+    host = request.url.host
+    found = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    for *_, address in found:
+        ip = ipaddress.ip_address(address[0].split("%")[0])
+        if not (getattr(ip, "ipv4_mapped", None) or ip).is_global:
+            raise httpx.RequestError(f"{host} is an internal address", request=request)
+
+
 async def site_fetch(url: str, headers: dict[str, str] | None = None) -> FetchResult:
     timeout = httpx.Timeout(SITE_FETCH_TIMEOUT_MS / 1000)
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+    async with httpx.AsyncClient(
+        timeout=timeout, follow_redirects=True, event_hooks={"request": [_refuse_internal_host]}
+    ) as client:
         resp = await client.get(url, headers=headers or {})
         return FetchResult(
             status=resp.status_code,

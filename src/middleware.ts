@@ -30,8 +30,55 @@ function isPorted(pathname: string, method: string): boolean {
   });
 }
 
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/** Optional: the only names this app answers to, e.g. "nas.lan:3001,games.example.com". */
+const ALLOWED_HOSTS = (process.env.ALLOWED_HOSTS || '')
+  .split(',')
+  .map(host => host.trim().toLowerCase())
+  .filter(Boolean);
+/** The healthcheck, and this app calling its own API. */
+const LOOPBACK_HOST = /^(?:127\.0\.0\.1|localhost)(?::\d+)?$/;
+
+function isAllowedHost(host: string): boolean {
+  if (!ALLOWED_HOSTS.length || LOOPBACK_HOST.test(host)) return true;
+  return ALLOWED_HOSTS.includes(host) || ALLOWED_HOSTS.includes(host.replace(/:\d+$/, ''));
+}
+
+/**
+ * True when a browser says the request was started by a page of another site.
+ * There is no login here, so without this any page open on the network could
+ * change things. Requests that carry neither header (scheduler, scripts) pass.
+ */
+function isFromAnotherSite(request: NextRequest): boolean {
+  const fetchSite = request.headers.get('sec-fetch-site');
+  if (fetchSite) return fetchSite !== 'same-origin' && fetchSite !== 'none';
+
+  // Browsers leave Sec-Fetch-Site out on plain http, which is how a NAS is opened.
+  const origin = request.headers.get('origin');
+  if (!origin) return false;
+  let source: URL;
+  try {
+    source = new URL(origin);
+  } catch {
+    return true; // "null": a sandboxed frame or a local file
+  }
+  return !['host', 'x-forwarded-host'].some(name => {
+    const host = (request.headers.get(name) || '').split(',')[0].trim().toLowerCase();
+    // Some reverse proxies pass the name on without its port.
+    return host !== '' && (host === source.host || host === source.hostname);
+  });
+}
+
 export function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+
+  if (!isAllowedHost((request.headers.get('host') || '').toLowerCase())) {
+    return NextResponse.json({ error: 'Unknown host. Add it to ALLOWED_HOSTS.' }, { status: 403 });
+  }
+  if (!SAFE_METHODS.has(request.method) && isFromAnotherSite(request)) {
+    return NextResponse.json({ error: 'Cross-site request refused.' }, { status: 403 });
+  }
 
   if (isPorted(pathname, request.method)) {
     const headers = new Headers(request.headers);
