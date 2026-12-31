@@ -146,6 +146,12 @@ function compareReleaseNewestFirst(a: ArchiveCandidate, b: ArchiveCandidate): nu
   return 0;
 }
 
+/**
+ * A "newer" archive this much smaller than the one it would replace is more
+ * likely a mislabelled file or a saved error page than the whole game.
+ */
+const MIN_REPLACEMENT_RATIO = 0.1;
+
 /** True when `a` is newer than `b` by the version/build in their names. */
 function isClearlyNewer(a: ArchiveCandidate, b: ArchiveCandidate): boolean {
   return compareReleaseNewestFirst(a, b) < 0;
@@ -209,6 +215,12 @@ export async function cleanupStaleLibraryArchives(
       if (!isClearlyNewer(oldestKept, candidate)) {
         logger.info(
           `Keeping "${candidate.fileName}": can't tell it apart from "${oldestKept.fileName}" by version`,
+        );
+        continue;
+      }
+      if (oldestKept.size < candidate.size * MIN_REPLACEMENT_RATIO) {
+        logger.warn(
+          `Keeping "${candidate.fileName}": the newer "${oldestKept.fileName}" is too small to be the full game`,
         );
         continue;
       }
