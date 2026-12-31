@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import type { PipelineStage } from 'mongoose';
 import mongoose from 'mongoose';
 import connectDB from '../../../../lib/db';
 import { TrackedGame, User } from '../../../../lib/models';
@@ -7,11 +6,14 @@ import { getCurrentUser } from '../../../../lib/auth';
 import {
   generateRSSXML,
   gamesToRSSItems,
+  getRssFeedItemActivityMs,
   telegramFeedToRssItems,
   normalizeGameLinkForRssDedupe,
   type RssTelegramFeedEntryLean,
 } from '../../../../utils/rssGenerator';
 import logger from '../../../../utils/logger';
+
+type RssGame = Parameters<typeof gamesToRSSItems>[0][number];
 
 /**
  * GET /api/rss/feed
@@ -121,7 +123,6 @@ export async function GET(req: NextRequest) {
 
     const remainingLimit = Math.max(0, limit - telegramRssItems.length);
 
-    // Aggregate pipelines are not schema-cast by Mongoose: userId must be ObjectId or $match returns nothing.
     const userObjectId = mongoose.Types.ObjectId.isValid(userId)
       ? new mongoose.Types.ObjectId(userId)
       : null;
@@ -176,73 +177,13 @@ export async function GET(req: NextRequest) {
     }
     // 'all' mode uses the base query
 
-    const pipeline: PipelineStage[] = [
-      { $match: query },
-      {
-        $addFields: {
-          _histMax: {
-            $cond: [
-              { $gt: [{ $size: { $ifNull: ['$updateHistory', []] } }, 0] },
-              {
-                $max: {
-                  $map: {
-                    input: '$updateHistory',
-                    as: 'h',
-                    in: { $ifNull: ['$$h.dateFound', new Date(0)] },
-                  },
-                },
-              },
-              new Date(0),
-            ],
-          },
-        },
-      },
-      {
-        $addFields: {
-          _lastVersionAsDate: {
-            $convert: {
-              input: '$lastVersionDate',
-              to: 'date',
-              onError: new Date(0),
-              onNull: new Date(0),
-            },
-          },
-          _pubFromTimestamp: {
-            $cond: [
-              { $gt: [{ $ifNull: ['$lastPubTimestamp', 0] }, 0] },
-              { $toDate: { $toLong: '$lastPubTimestamp' } },
-              new Date(0),
-            ],
-          },
-        },
-      },
-      {
-        $addFields: {
-          _rssActivity: {
-            $max: [
-              { $ifNull: ['$dateAdded', new Date(0)] },
-              { $ifNull: ['$latestApprovedUpdate.dateFound', new Date(0)] },
-              '$_histMax',
-              '$_lastVersionAsDate',
-              '$_pubFromTimestamp',
-            ],
-          },
-        },
-      },
-      { $sort: { _rssActivity: -1 } },
-      { $limit: remainingLimit },
-      {
-        $project: {
-          _histMax: 0,
-          _lastVersionAsDate: 0,
-          _pubFromTimestamp: 0,
-        },
-      },
-    ];
+    // Newest activity first; the same time becomes the item's pubDate.
+    const trackedGames = (await TrackedGame.find(query).lean<RssGame[]>())
+      .map(game => ({ ...game, _rssActivity: new Date(getRssFeedItemActivityMs(game)) }))
+      .sort((a, b) => b._rssActivity.getTime() - a._rssActivity.getTime())
+      .slice(0, remainingLimit);
 
-    const trackedGames = await TrackedGame.aggregate(pipeline);
-
-    const typedGames = (trackedGames || [])
+    const typedGames = trackedGames
       .map(game => ({
         ...game,
         _id:

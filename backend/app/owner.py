@@ -14,9 +14,7 @@ from __future__ import annotations
 
 import os
 
-from bson import ObjectId
-
-from .models import User
+from .store import find_document
 
 _owner_id: str | None = None
 
@@ -26,18 +24,23 @@ async def _resolve_owner_id() -> str:
 
     user = None
     if configured:
-        user = await User.find_one(User.email == configured)
+        user = await find_document("SELECT doc FROM users WHERE email = ?", [configured])
     if user is None:
-        user = await User.find({"role": "owner", "banned": {"$ne": True}}).sort("+createdAt").first_or_none()
-    if user is None:
-        user = await User.find({"role": "admin", "banned": {"$ne": True}}).sort("+createdAt").first_or_none()
-    if user is None:
-        user = await User.find({"banned": {"$ne": True}}).sort("+createdAt").first_or_none()
+        # The oldest owner, else the oldest admin, else the oldest account.
+        user = await find_document(
+            """
+            SELECT doc FROM users
+            WHERE json_extract(doc, '$.banned') IS NOT 1
+            ORDER BY CASE json_extract(doc, '$.role') WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,
+                     json_extract(doc, '$.createdAt."$date"'), seq
+            LIMIT 1
+            """
+        )
 
     if user is None:
         raise RuntimeError("No owner/admin user found to scope data to")
 
-    return str(user.id)
+    return str(user["_id"])
 
 
 async def get_owner_id() -> str:
@@ -45,18 +48,3 @@ async def get_owner_id() -> str:
     if _owner_id is None:
         _owner_id = await _resolve_owner_id()
     return _owner_id
-
-
-def id_query_values(id_str: str) -> list:
-    """Both ObjectId and string forms of an id, so a userId stored either way
-    (mongoose ObjectId vs a stringified id) matches in a `$in` query."""
-    values: list = [id_str]
-    if ObjectId.is_valid(id_str):
-        values.append(ObjectId(id_str))
-    return values
-
-
-# Backwards-compatible alias — the owner id is just one id fed through the same
-# variant expansion.
-def owner_id_query_values(owner_id: str) -> list:
-    return id_query_values(owner_id)

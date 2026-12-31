@@ -1,11 +1,11 @@
 """Runtime configuration, read from the environment.
 
-Shares the same variables as the Node app where they overlap (MONGODB_URI, the
-JD2/qBittorrent/library settings) so a single stack.env drives both during the
-migration.
+Shares the same variables as the Node app where they overlap (SQLITE_PATH, the
+JD2/qBittorrent/library settings) so a single stack.env drives both.
 """
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -13,10 +13,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    # Same connection string the Node app uses; the data is shared, not copied.
-    mongodb_uri: str = ""
-    # Mongo database name. Empty means "use the db encoded in the URI".
-    mongodb_db: str = ""
+    # The database file the Node app creates and writes. The default is where
+    # Node puts it when it runs from the repository root.
+    sqlite_path: str = str(Path(__file__).resolve().parents[2] / "data" / "db" / "aiogames.db")
 
     # Shared secret the Next middleware sends with every proxied request. FastAPI
     # rejects any request without it, so the trusted x-aio-user-* headers cannot

@@ -11,6 +11,8 @@ services:
     env_file: 
       - stack.env  # stack.env or .env
       #- .env
+    volumes:
+      - db:/data/db
     networks:
       - npm_default
     depends_on:
@@ -30,6 +32,9 @@ services:
       - LOG_LEVEL=info
       - TZ=UTC
     restart: unless-stopped
+
+volumes:
+  db:
 
 networks:
   npm_default:

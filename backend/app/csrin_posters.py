@@ -16,8 +16,8 @@ from __future__ import annotations
 import os
 import time
 
-from .models import AppSetting
 from .scraping import csrin
+from .store import find_document
 
 TRUSTED_KEY = "csrinReliablePosters"
 UNTRUSTED_KEY = "csrinUntrustedPosters"
@@ -33,8 +33,8 @@ def _env_list(var: str) -> list[str]:
 
 
 async def _stored_list(key: str) -> list[str]:
-    doc = await AppSetting.find_one(AppSetting.key == key)
-    value = doc.value if doc else None
+    doc = await find_document("SELECT doc FROM appsettings WHERE key = ?", [key])
+    value = doc.get("value") if doc else None
     return [str(x) for x in value if str(x).strip()] if isinstance(value, list) else []
 
 

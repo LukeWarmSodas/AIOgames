@@ -75,7 +75,6 @@ The Next.js middleware forwards the ported `/api` routes to the backend and sign
 
 ### Prerequisites
 - Docker with Compose
-- A MongoDB instance (MongoDB Atlas works fine)
 - A FlareSolverr container reachable as `flaresolverr` on the same Docker network (Byparr optional), for SkidRow's Cloudflare check
 
 ### Run it
@@ -103,7 +102,7 @@ cp .env.development.example .env.local
 npm run dev
 ```
 
-The Python backend lives in `backend/` (`pip install -r backend/requirements.txt`, then `uvicorn app.main:app` from that folder). `docker-compose.development.yml` runs the frontend with a local MongoDB.
+The Python backend lives in `backend/` (`pip install -r backend/requirements.txt`, then `uvicorn app.main:app` from that folder). Both use the SQLite file at `data/db/aiogames.db`, which the frontend creates on first start; set `SQLITE_PATH` for both to move it. `npm run test:db` tests the database layer.
 
 ---
 
@@ -112,9 +111,6 @@ The Python backend lives in `backend/` (`pip install -r backend/requirements.txt
 Secrets go in `stack.env`; `docker-compose.nas.yml` already sets the container paths and defaults. The main ones:
 
 ```env
-# Required
-MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/?retryWrites=true&w=majority
-# MONGODB_DB=test        # set in the compose file; both halves must use the same database
 # AIOGAMES_URL=http://your-nas:3001   # the address you open in a browser, used in notification and RSS links
 
 # Recommended — IGDB (art, ratings, non-Steam game pages)
@@ -147,6 +143,12 @@ CSRIN_PASSWORD=your-csrin-bot-password
 
 See [`.env.example`](.env.example) and the comments in [`docker-compose.nas.yml`](docker-compose.nas.yml) for every other setting, including timeouts, solver limits and the library watcher.
 
+### Your data
+
+Tracked games, settings and history live in one SQLite file in the `db` volume, so there's no database server or account to set up. Keep that volume on a disk of the NAS itself, not on a network share. To back it up, stop the container and copy the file.
+
+Updating from a version that used MongoDB? [Follow these steps](docs/SQLITE.md) first: the app won't start until your library is imported.
+
 ---
 
 ## 📡 Sources
@@ -175,7 +177,7 @@ Bot commands: `/update`, `/track <title>`, `/untrack <title>`, `/search <query>`
 | Layer | Technology |
 |-------|-----------|
 | Frontend | Next.js 15, React 19, TypeScript, Tailwind CSS |
-| Backend | Next.js API routes, FastAPI (Python 3.12), MongoDB/Mongoose |
+| Backend | Next.js API routes, FastAPI (Python 3.12), SQLite (through Mongoose models) |
 | External | SkidRow WordPress API, CS.RIN.RU forum, SteamDB, Steam store, SteamSpy, IGDB/Twitch, RAWG |
 | Infrastructure | Docker (single NAS image), GitHub Actions publishing to GHCR |
 

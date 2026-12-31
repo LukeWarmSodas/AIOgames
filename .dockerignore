@@ -48,6 +48,10 @@ docker-compose*.yml
 scripts/
 !scripts/ensure-vapid.js
 !scripts/generate-vapid.js
+!scripts/import-mongo.mjs
+
+# Local database
+data/db/
 
 # Temporary files
 .vercel

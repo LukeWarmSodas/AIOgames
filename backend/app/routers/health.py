@@ -9,17 +9,17 @@ endpoint is ported.
 from fastapi import APIRouter, Depends
 
 from ..auth import CurrentUser, get_current_user
-from ..models import AppSetting
+from ..store import check
 
 router = APIRouter()
 
 
 @router.get("/api/health")
 async def health() -> dict:
-    # A cheap DB round-trip confirms Beanie is initialised and Mongo is reachable.
+    # A cheap read confirms the database is there and has the expected schema.
     ok = True
     try:
-        await AppSetting.find_one({})
+        await check()
     except Exception:
         ok = False
     return {"status": "ok" if ok else "degraded", "service": "aiogames-backend"}

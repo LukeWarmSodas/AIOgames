@@ -39,7 +39,6 @@ if [ ! -f .env ]; then
     echo "🚨 IMPORTANT: Configure your .env file before proceeding!"
     echo "   1. Set your domain: NEXTAUTH_URL=https://yourdomain.com"
     echo "   2. Set secure secret: NEXTAUTH_SECRET=your-secure-secret"
-    echo "   3. Configure MongoDB: MONGODB_URI=mongodb+srv://..."
     echo
     echo "💡 Generate secure secret: openssl rand -base64 32"
     echo
@@ -74,8 +73,8 @@ echo
 
 # Choose deployment type
 echo "🎯 Select deployment configuration:"
-echo "1) Production (MongoDB Atlas) - Recommended"
-echo "2) Development (Local MongoDB) - For testing"
+echo "1) Production - Recommended"
+echo "2) Development - For testing"
 read -p "Enter choice [1-2]: " -n 1 -r
 echo
 
@@ -87,7 +86,6 @@ case $REPLY in
     2)
         COMPOSE_FILE="docker-compose.development.yml"
         echo "✅ Using development configuration"
-        echo "⚠️  This includes a local MongoDB container"
         ;;
     *)
         echo "❌ Invalid choice"
@@ -164,6 +162,4 @@ if [ "$REPLY" = "1" ]; then
 else
     echo "   1. Visit http://localhost:3000"
     echo "   2. Register a new account"
-    echo "   3. MongoDB is available at localhost:27017"
-    echo "   4. MongoDB Express: http://localhost:8081 (if enabled)"
 fi

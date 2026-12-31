@@ -5,13 +5,12 @@
 ### ✅ **Environment Configuration**
 1. Copy `.env.production` to `.env.local`
 2. Configure all required environment variables:
-   - MongoDB connection string
    - GitHub OAuth credentials
    - NextAuth secret key
    - Production domain URL
 
 ### ✅ **Database Setup**  
-1. Ensure MongoDB is accessible
+1. Mount a volume at `/data/db` for the SQLite database ([docs/SQLITE.md](docs/SQLITE.md))
 2. Database will be auto-initialized on first run
 3. Admin user creation available via `/api/admin/seed`
 
@@ -41,7 +40,6 @@ docker compose -f docker-compose.production.yml up -d
 ### **Environment Variables**
 ```env
 # Required
-MONGODB_URI=mongodb://mongo:27017/aiogames
 NEXTAUTH_URL=https://your-domain.com
 NEXTAUTH_SECRET=your-secure-random-string
 GITHUB_CLIENT_ID=your-github-client-id  
@@ -84,8 +82,7 @@ npm start
 ```
 
 ### **System Requirements**
-- Node.js 18+ 
-- MongoDB 4.4+
+- Node.js 22.13+ (it includes SQLite)
 - 1GB RAM minimum
 - 500MB disk space
 
@@ -160,12 +157,9 @@ sudo certbot --nginx -d your-domain.com
 - Standalone output for optimal performance
 - Image optimization enabled
 - Automatic static generation where possible
-- Efficient database queries with aggregation
 
 ### **Scaling Considerations**
-- Horizontal scaling supported (multiple app instances)
-- Each instance runs independent scheduler
-- Database connection pooling configured
+- One app instance per SQLite file
 - Memory usage optimized for container deployment
 
 ### **Monitoring Metrics**
@@ -184,18 +178,12 @@ sudo certbot --nginx -d your-domain.com
 ```bash
 # Check logs for scheduler initialization
 docker compose logs app | grep scheduler
-
-# Verify environment variables
-docker compose exec app printenv | grep MONGODB_URI
 ```
 
 #### **Database Connection**
 ```bash
-# Test MongoDB connection
-docker compose exec mongo mongo --eval "db.runCommand('ping')"
-
-# Check network connectivity  
-docker compose exec app ping mongo
+# Look for a problem opening the SQLite file
+docker compose logs app | grep -i sqlite
 ```
 
 #### **Authentication Issues**  
@@ -209,9 +197,6 @@ docker compose exec app ping mongo
 ```bash
 # Application logs
 docker compose logs -f app
-
-# Database logs  
-docker compose logs -f mongo
 
 # All services
 docker compose logs -f
@@ -234,8 +219,7 @@ docker compose logs -f
 
 ### **Backup Strategy**
 ```bash
-# Database backup
-docker compose exec mongo mongodump --db aiogames --out /backup
+# Database backup: see docs/SQLITE.md
 
 # Application backup
 tar -czf aiogames-backup.tar.gz .env.local docker-compose.production.yml
@@ -267,6 +251,5 @@ tar -czf aiogames-backup.tar.gz .env.local docker-compose.production.yml
 - Docker containerization
 - Environment variable security
 - Graceful error handling
-- Horizontal scaling support
 
 **🎯 Your AIOgames deployment is now production-ready with zero external dependencies!** 🎉

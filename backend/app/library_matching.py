@@ -9,11 +9,11 @@ is the match.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from .library_title import normalize_library_title
-from .models import LibraryGame
-from .serialization import to_jsonable
+from .store import find_documents
 
 
 async def build_library_match_map(games: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -41,22 +41,13 @@ async def build_library_match_map(games: list[dict[str, Any]]) -> dict[str, dict
     if not title_keys:
         return {}
 
-    rows = (
-        await LibraryGame.get_motor_collection()
-        .find(
-            {"isActive": True, "normalizedTitle": {"$in": list(title_keys)}},
-            {
-                "_id": 1,
-                "title": 1,
-                "fileName": 1,
-                "relativePath": 1,
-                "fileSizeBytes": 1,
-                "updatedAt": 1,
-                "normalizedTitle": 1,
-            },
-        )
-        .sort("mtimeMs", -1)
-        .to_list(length=None)
+    rows = await find_documents(
+        """
+        SELECT doc FROM librarygames
+        WHERE is_active = 1 AND normalized_title IN (SELECT value FROM json_each(?))
+        ORDER BY json_extract(doc, '$.mtimeMs') DESC, seq
+        """,
+        [json.dumps(list(title_keys))],
     )
 
     by_title: dict[str, dict[str, Any]] = {}
@@ -76,7 +67,7 @@ async def build_library_match_map(games: list[dict[str, Any]]) -> dict[str, dict
             "fileName": match.get("fileName"),
             "relativePath": match.get("relativePath"),
             "fileSizeBytes": match.get("fileSizeBytes"),
-            "updatedAt": to_jsonable(match.get("updatedAt")),
+            "updatedAt": match.get("updatedAt"),
         }
 
     return matches

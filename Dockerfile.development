@@ -1,4 +1,4 @@
-# Development Dockerfile - Use with local MongoDB containers
+# Development Dockerfile
 # Not optimized for production - use for development/testing only
 
 FROM node:22-alpine AS base
@@ -21,11 +21,15 @@ RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs && \
     chown -R nextjs:nodejs /app
 
+# The SQLite database. Mount a volume here to keep it.
+RUN mkdir -p /data/db && chown nextjs:nodejs /data/db
+
 USER nextjs
 
 EXPOSE 3000
 
 ENV PORT=3000 \
+    SQLITE_PATH="/data/db/aiogames.db" \
     NODE_ENV="development"
 
 # Health check with better IPv4/IPv6 handling and curl fallback

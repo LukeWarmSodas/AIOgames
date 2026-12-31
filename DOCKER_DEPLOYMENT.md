@@ -59,9 +59,6 @@ docker compose up -d
 
 ### **Environment Variables** (`.env`)
 ```bash
-# Database - MongoDB Atlas (recommended)
-MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/aiogames
-
 # Authentication - CRITICAL: Change these!
 NEXTAUTH_URL=http://localhost:3000  # Change for production domain
 NEXTAUTH_SECRET=your-super-secure-secret-key
@@ -83,7 +80,7 @@ NODE_ENV=production
 
 ### ✅ **Core Features:**
 - Full authentication system (NextAuth.js)
-- MongoDB Atlas integration
+- SQLite database in one file ([docs/SQLITE.md](docs/SQLITE.md))
 - Game search and tracking
 - Enhanced update detection with version/build intelligence
 - User-specific data isolation
@@ -126,10 +123,9 @@ NODE_ENV=production
 3. **Monitoring:**
    - Health endpoint: `/api/health`
    - Container logs: `docker compose logs`
-   - MongoDB Atlas monitoring
 
 4. **Backup Strategy:**
-   - MongoDB Atlas automatic backups
+   - The SQLite database ([docs/SQLITE.md](docs/SQLITE.md))
    - Container data volumes
    - Environment configuration backup
 

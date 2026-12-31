@@ -1,4 +1,4 @@
-# Production Dockerfile - Use with MongoDB Atlas
+# Production Dockerfile (Next.js only, without the Python backend)
 FROM node:22-alpine AS base
 RUN apk add --no-cache libc6-compat curl
 WORKDIR /app
@@ -29,11 +29,15 @@ COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 # Create cache dir with correct ownership
 RUN mkdir -p .next/cache && chown -R nextjs:nodejs .next
 
+# The SQLite database. Mount a volume here to keep it.
+RUN mkdir -p /data/db && chown nextjs:nodejs /data/db
+
 USER nextjs
 
 EXPOSE 3000
 
 ENV PORT=3000 \
+    SQLITE_PATH="/data/db/aiogames.db" \
     NODE_ENV="production" \
     HOSTNAME="0.0.0.0"
 

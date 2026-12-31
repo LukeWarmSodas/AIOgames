@@ -16,7 +16,8 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 \
     NODE_ENV=production \
     JAVA_HOME=/opt/java/openjdk PATH=/opt/java/openjdk/bin:/usr/local/bin:/usr/bin:/bin \
     BACKEND_INTERNAL_URL=http://127.0.0.1:8000 \
-    SINGLE_USER=true JD2_LOCAL_ENABLED=true JD2_HOME=/data/jd2
+    SINGLE_USER=true JD2_LOCAL_ENABLED=true JD2_HOME=/data/jd2 \
+    SQLITE_PATH=/data/db/aiogames.db
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl tini libstdc++6 \
@@ -44,6 +45,9 @@ WORKDIR /srv/web
 COPY --from=web /app/.next/standalone ./
 COPY --from=web /app/.next/static ./.next/static
 COPY --from=web /app/public ./public
+# "import-mongo" (docker/nas-entrypoint.sh), run once to leave MongoDB behind.
+COPY scripts/import-mongo.mjs ./scripts/import-mongo.mjs
+COPY src/lib/sqlite ./src/lib/sqlite
 
 COPY docker/nas-entrypoint.sh /usr/local/bin/nas-entrypoint
 RUN sed -i 's/\r$//' /usr/local/bin/nas-entrypoint && chmod +x /usr/local/bin/nas-entrypoint
