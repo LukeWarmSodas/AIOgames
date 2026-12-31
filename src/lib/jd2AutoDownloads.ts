@@ -4,6 +4,7 @@ import { addJd2Links, isJd2StatusConfigured, JD2_UNAVAILABLE_MESSAGE } from './j
 import logger from '../utils/logger';
 import { resolveDatanodesLinks, sendWhenSolved } from './datanodesResolver';
 import { getDownloadRoot, getRepackRoot, isRepackRelease } from './repackReleases';
+import { isInternalHost } from './netGuard';
 
 export type AutoDownloadLink = {
   service?: string;
@@ -97,9 +98,17 @@ function detectHost(link: AutoDownloadLink): string {
  * JD2 dispatch is for direct hoster links only. Magnets are not usable there,
  * and a .torrent URL would just be fetched as a file. Torrents are not
  * supported by this build, so both are filtered out.
+ *
+ * Links come from other people's posts, so one that points at this machine or
+ * the LAN is dropped, as is one holding whitespace: JD2 reads that as several.
  */
 function isDispatchableUrl(url: string): boolean {
-  if (!/^https?:\/\//i.test(url)) return false;
+  if (!/^https?:\/\/\S+$/i.test(url)) return false;
+  try {
+    if (isInternalHost(new URL(url).hostname)) return false;
+  } catch {
+    return false;
+  }
   return !isTorrentUrl(url);
 }
 

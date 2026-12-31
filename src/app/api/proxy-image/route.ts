@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getOrFetchImage, isCfProtectedUrl } from '../../../utils/imageCache';
+import { getOrFetchImage, isCfProtectedUrl, isFetchableImageUrl } from '../../../utils/imageCache';
 
 // All the heavy lifting (Cloudflare cookie handling, retry-on-challenge,
 // in-memory byte cache) lives in `utils/imageCache.ts` so it can be shared
@@ -23,16 +23,8 @@ export async function GET(request: NextRequest) {
       return new NextResponse('Invalid image URL', { status: 400 });
     }
 
-    if (validUrl.protocol !== 'https:') {
-      return new NextResponse('Only HTTPS URLs are allowed', { status: 403 });
-    }
-
-    const blockedDomains = ['localhost', '127.0.0.1', '0.0.0.0', '10.', '172.', '192.168.'];
-    const isBlocked = blockedDomains.some(
-      blocked => validUrl.hostname.startsWith(blocked) || validUrl.hostname.includes(blocked)
-    );
-    if (isBlocked) {
-      return new NextResponse('Domain not allowed for security reasons', { status: 403 });
+    if (!isFetchableImageUrl(validUrl)) {
+      return new NextResponse('Only public HTTPS addresses are allowed', { status: 403 });
     }
 
     const cached = await getOrFetchImage(imageUrl);
@@ -55,9 +47,9 @@ export async function GET(request: NextRequest) {
       headers: {
         'Content-Type': cached.contentType,
         'Cache-Control': cacheControl,
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET',
-        'Access-Control-Allow-Headers': 'Content-Type',
+        // These bytes come from other sites; never let them act as a page here.
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
         'X-Image-Cache': cacheAgeSec < 2 ? 'MISS' : 'HIT',
         'X-Image-Cache-Age': cacheAgeSec.toString(),
         'X-Image-Source': isCfImage ? 'cf' : 'cdn',

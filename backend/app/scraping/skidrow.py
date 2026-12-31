@@ -28,12 +28,22 @@ from .cf import (
 SKIDROW_SESSION = "skidrowreloaded"
 _REFERER = "https://www.skidrowreloaded.com/"
 _ORIGIN = "https://www.skidrowreloaded.com"
+_DOMAIN = "skidrowreloaded.com"
 
 
 async def fetch_skidrow(url: str, is_page_request: bool = False, solve: bool = True) -> FetchResult | None:
     """`solve=False` returns None instead of calling a CF solver when Cloudflare
     blocks; for REST URLs, whose challenge takes the solvers over a minute while
-    the same content as a normal page passes in seconds."""
+    the same content as a normal page passes in seconds.
+
+    Post links are read out of the site's own pages, so anything that is not on
+    the site is refused rather than fetched."""
+    target = urlparse(url)
+    host = (target.hostname or "").lower()
+    if target.scheme not in ("http", "https") or not (host == _DOMAIN or host.endswith(f".{_DOMAIN}")):
+        print(f"Skidrow: not fetching a link that leaves the site: {url[:200]}")
+        return None
+
     jar: CookieJar = _jar(SKIDROW_SESSION)
     user_agent = "GameSearch-API-v2-PageFetch/2.0" if is_page_request else "GameSearch-API-v2/2.0"
 
