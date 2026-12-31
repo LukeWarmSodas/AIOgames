@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { app } = require('electron');
 
-const GITHUB_REPO = 'darkmaster420/AIOgames';
+const GITHUB_REPO = 'LukeWarmSodas/AIOgames';
 
 class AppUpdater {
   constructor() {

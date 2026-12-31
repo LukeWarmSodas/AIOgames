@@ -8,7 +8,7 @@ The easiest way to deploy AIOgames is using our quick deployment script:
 
 ```bash
 # Download and run the quick deploy script
-curl -sSL https://raw.githubusercontent.com/darkmaster420/AIOgames/main/scripts/quick-deploy.sh | bash
+curl -sSL https://raw.githubusercontent.com/LukeWarmSodas/AIOgames/main/scripts/quick-deploy.sh | bash
 ```
 
 This script will:
@@ -21,9 +21,9 @@ This script will:
 
 Docker images are automatically built and published to GitHub Container Registry:
 
-- **Latest stable**: `ghcr.io/darkmaster420/aiogames:latest`
-- **Version tags**: `ghcr.io/darkmaster420/aiogames:v1.0.0`
-- **Development**: `ghcr.io/darkmaster420/aiogames:main`
+- **Latest stable**: `ghcr.io/lukewarmsodas/aiogames:latest`
+- **Version tags**: `ghcr.io/lukewarmsodas/aiogames:v1.0.0`
+- **Development**: `ghcr.io/lukewarmsodas/aiogames:main`
 
 ### Supported Architectures
 - `linux/amd64` (Intel/AMD)
@@ -41,10 +41,10 @@ mkdir aiogames && cd aiogames
 2. **Download configuration:**
 ```bash
 # Download docker-compose file
-curl -o docker-compose.yml https://raw.githubusercontent.com/darkmaster420/AIOgames/main/docker-compose.prod.yml
+curl -o docker-compose.yml https://raw.githubusercontent.com/LukeWarmSodas/AIOgames/main/docker-compose.prod.yml
 
 # Download environment template
-curl -o .env.example https://raw.githubusercontent.com/darkmaster420/AIOgames/main/.env.example
+curl -o .env.example https://raw.githubusercontent.com/LukeWarmSodas/AIOgames/main/.env.example
 ```
 
 3. **Configure environment:**
@@ -73,7 +73,7 @@ docker run -d \
   -e MONGODB_URI="your-mongodb-connection-string" \
   -e NEXTAUTH_SECRET="your-secure-secret" \
   -e NEXTAUTH_URL="http://localhost:3000" \
-  ghcr.io/darkmaster420/aiogames:latest
+  ghcr.io/lukewarmsodas/aiogames:latest
 ```
 
 ## ⚙️ Environment Configuration
@@ -186,7 +186,7 @@ docker-compose logs -f mongodb
 
 ```bash
 # Pull latest image
-docker pull ghcr.io/darkmaster420/aiogames:latest
+docker pull ghcr.io/lukewarmsodas/aiogames:latest
 
 # Restart with new image
 docker-compose down
@@ -252,14 +252,14 @@ If you're currently building from source:
 docker-compose down
 
 # Switch to published image
-curl -sSL https://raw.githubusercontent.com/darkmaster420/AIOgames/main/scripts/quick-deploy.sh | bash
+curl -sSL https://raw.githubusercontent.com/LukeWarmSodas/AIOgames/main/scripts/quick-deploy.sh | bash
 ```
 
 ## 📞 Support
 
-- **GitHub Issues**: [Report bugs or request features](https://github.com/darkmaster420/AIOgames/issues)
-- **Discussions**: [Community support](https://github.com/darkmaster420/AIOgames/discussions)
-- **Documentation**: [Full documentation](https://github.com/darkmaster420/AIOgames/docs)
+- **GitHub Issues**: [Report bugs or request features](https://github.com/LukeWarmSodas/AIOgames/issues)
+- **Discussions**: [Community support](https://github.com/LukeWarmSodas/AIOgames/discussions)
+- **Documentation**: [Full documentation](https://github.com/LukeWarmSodas/AIOgames/docs)
 
 ---
 
